@@ -9,7 +9,7 @@ import { checkBudget, positiveInteger } from './policy.ts';
 import { describe, restaurantId } from './search.ts';
 
 const dishId = z.string().regex(/^D\d{4}$/);
-const line = { dishId, restaurantId, quantity: amount, constraints: restrictions.optional() };
+const line = { dishId, restaurantId: restaurantId.optional(), quantity: amount, constraints: restrictions.optional() };
 const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('add'), ...line }),
   z.strictObject({ action: z.literal('set'), ...line }),
@@ -92,14 +92,18 @@ export function mutateCart(db: Db, userId: string, action: Action, input: unknow
       if (!lines.delete(command.dishId)) throw new DomainError('NOT_FOUND');
       if (!lines.size) restaurant = null;
     } else if ('quantity' in command) {
+      // MCP clients can identify a globally unique dish alone. assess() rechecks the association under locks.
+      const target = command.restaurantId ?? (await tx.select({ id: dishes.restaurant_id }).from(dishes)
+        .where(eq(dishes.id, command.dishId)))[0]?.id;
+      if (!target) throw new DomainError('NOT_FOUND');
       if (command.action === 'replace') lines.clear();
-      else if (restaurant && restaurant !== command.restaurantId) throw new DomainError('CART_CONFLICT');
+      else if (restaurant && restaurant !== target) throw new DomainError('CART_CONFLICT');
       if (command.action === 'swap') {
         if (!lines.delete(command.from)) throw new DomainError('NOT_FOUND');
         if (lines.has(command.dishId)) throw new DomainError('CART_CONFLICT');
       }
       if (command.action === 'set' && !lines.has(command.dishId)) throw new DomainError('NOT_FOUND');
-      restaurant = command.restaurantId;
+      restaurant = target;
       const quantity = command.quantity + (command.action === 'add' ? lines.get(command.dishId) ?? 0 : 0);
       if (!positiveInteger(quantity)) throw new DomainError('QUANTITY_INVALID');
       lines.set(command.dishId, quantity);

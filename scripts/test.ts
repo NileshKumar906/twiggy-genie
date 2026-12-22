@@ -42,7 +42,10 @@ async function run() {
       await migrateDatabase(db);
       console.log('Clean PostgreSQL migration passed');
     } finally { await db.$client.end(); }
-    const result = spawnSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', ...process.argv.slice(2)], {
+    const args = process.argv[2] === '--inspector'
+      ? ['--experimental-strip-types', 'scripts/inspector.ts', ...process.argv.slice(3)]
+      : ['node_modules/vitest/vitest.mjs', 'run', ...process.argv.slice(2)];
+    const result = spawnSync(process.execPath, args, {
       stdio: 'inherit', env: { ...process.env, NODE_ENV: 'test', DATABASE_URL: '', TEST_DATABASE_URL: testUrl, TEST_WORK: work },
     });
     process.exitCode = result.status ?? 1;

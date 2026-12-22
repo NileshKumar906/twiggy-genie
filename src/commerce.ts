@@ -21,6 +21,7 @@ export function commerceRoutes(api: Router, db: Db, web: Web, json: RequestHandl
   const edit = (action: Parameters<typeof mutateCart>[2]) => web(async ({ userId }, req, res) => {
     if (action === 'clear' || action === 'remove') empty.parse(req.body ?? {});
     const body = action === 'remove' ? { dishId: req.params.id } : req.body ?? {};
+    if (['add', 'set', 'replace', 'swap'].includes(action)) z.string().parse(body.restaurantId);
     res.json(await mutateCart(db, userId, action, body));
   });
   api.post('/cart/items', json, edit('add'));

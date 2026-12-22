@@ -1,41 +1,33 @@
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { expect, test } from 'vitest';
-import { serverInfoSchema } from '../src/mcp/server.ts';
+import { connectClient, discover, evaluation, finish, prepare, sdkCall } from '../scripts/mcp-contract.ts';
 import { useServer } from './fixture.ts';
 
-const fixture = useServer();
-
-test.each([
-  ['modern', '2026-07-28'],
-  ['legacy', '2025-11-25'],
-] as const)('official SDK: %s %s discovery and repeated calls', async (era, version) => {
-  const client = new Client({ name: 'phase-zero-smoke', version: '1.0.0' }, {
-    versionNegotiation: { mode: era === 'modern' ? { pin: version } : 'legacy' },
-  });
-  const transport = new StreamableHTTPClientTransport(new URL('/mcp', fixture.url), {
-    requestInit: { headers: { Authorization: fixture.authorization } },
-  });
+const f = useServer(true);
+test.each(['modern', 'legacy'] as const)('official SDK: %s fresh evaluation user, discovery, order and cancellation', async era => {
+  const authorization = await evaluation(f.url);
+  const { client, transport } = await connectClient(f.url, authorization, era);
   try {
-    await client.connect(transport);
-    expect(client.getProtocolEra()).toBe(era);
-    expect(client.getNegotiatedProtocolVersion()).toBe(version);
     const { tools } = await client.listTools();
-    expect(tools.map(tool => tool.name)).toEqual(['get_server_info']);
-    expect(tools[0]).toMatchObject({
-      annotations: { readOnlyHint: true },
-      inputSchema: { type: 'object', additionalProperties: false },
-      outputSchema: { type: 'object', required: ['name', 'version', 'phase'] },
-    });
-    for (let i = 0; i < 2; i++) {
-      const result = await client.callTool({ name: 'get_server_info', arguments: {} });
-      expect(result.isError).not.toBe(true);
-      expect(serverInfoSchema.parse(result.structuredContent)).toEqual({
-        name: 'twiggy-genie', version: '0.0.1', phase: 1,
-      });
-      expect(result.content).toEqual([{ type: 'text', text: 'twiggy-genie 0.0.1 (Phase 1)' }]);
-      expect(transport.sessionId).toBeUndefined();
+    discover(tools);
+    for (const t of tools) {
+      expect(t).toMatchObject({ annotations: { openWorldHint: false, readOnlyHint: expect.any(Boolean),
+        destructiveHint: expect.any(Boolean), idempotentHint: expect.any(Boolean) },
+        inputSchema: { type: 'object', additionalProperties: false }, outputSchema: { type: 'object' } });
+      expect(t.inputSchema.properties).not.toHaveProperty('user_id');
+      expect(JSON.stringify(t.outputSchema)).not.toContain('"type":[');
     }
-  } finally {
-    await client.close();
-  }
-});
+    expect(tools.find(t => t.name === 'view_cart')?.annotations?.readOnlyHint).toBe(true);
+    expect(tools.find(t => t.name === 'place_order')?.inputSchema.required).toEqual(['confirmation_id']);
+    const call = sdkCall(client);
+    for (let i = 0; i < 2; i++) expect(await call('view_cart')).toMatchObject({ empty: true, cart_version: 0 });
+    const id = await prepare(call);
+    const state = async () => (await f.db.$client.query(`SELECT o.id, o.status, c.consumed_at, a.closed_at,
+      (SELECT count(*)::int FROM order_items WHERE order_id=o.id) AS lines
+      FROM confirmations c JOIN carts a ON a.id=c.cart_id LEFT JOIN orders o ON o.confirmation_id=c.id WHERE c.id=$1`, [id])).rows;
+    expect(await state()).toEqual([{ id: null, status: null, consumed_at: null, closed_at: null, lines: 0 }]);
+    const orderId = await finish(call, id);
+    expect(await state()).toEqual([{ id: orderId, status: 'CANCELLED', consumed_at: expect.any(Date),
+      closed_at: expect.any(Date), lines: 1 }]);
+    expect(transport.sessionId).toBeUndefined();
+  } finally { await client.close(); }
+}, 30000);

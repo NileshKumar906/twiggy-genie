@@ -26,7 +26,7 @@ export const restaurantId = z.string().regex(/^R\d{3}$/);
 const term = z.string().trim().min(1).max(120).transform(value => value.toLowerCase());
 const filters = z.strictObject({
   restaurantId: restaurantId.optional(), restaurantName: term.optional(), dishName: term.optional(),
-  restaurantContains: term.optional(), includeClosed: z.boolean().default(false),
+  restaurantContains: term.optional(), includeClosed: z.boolean().default(false), exactDish: z.boolean().default(false),
   cuisine: term.optional(), minRating: z.number().min(0).max(5).optional(),
   constraints: restrictions.default({}), limit: z.int().min(1).max(100).default(20),
   sort: z.enum(['rating', 'price', 'eta']).default('rating'),
@@ -52,7 +52,10 @@ export async function search(db: Db, userId: string, input: unknown) {
         count('RESTAURANT_MISMATCH'); continue;
       }
       if (query.cuisine && r.cuisine.toLowerCase() !== query.cuisine) { count('CUISINE_MISMATCH'); continue; }
-      if (query.dishName && !row.dish.name.toLowerCase().includes(query.dishName)) { count('DISH_MISMATCH'); continue; }
+      const name = row.dish.name.toLowerCase();
+      if (query.dishName && (query.exactDish ? name !== query.dishName : !name.includes(query.dishName))) {
+        count('DISH_MISMATCH'); continue;
+      }
       if (query.minRating !== undefined && r.rating < query.minRating) { count('RATING_LIMIT'); continue; }
       const dish = describe(row, profile, rules);
       if (!dish.eligible) {

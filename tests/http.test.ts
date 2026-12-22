@@ -77,7 +77,7 @@ test('modern list works without handshake or session, even on a new socket', asy
     });
     expect(res.status).toBe(200);
     expect(res.headers.has('mcp-session-id')).toBe(false);
-    expect(await res.json()).toMatchObject({ id, result: { tools: [{ name: 'get_server_info' }] } });
+    expect(await res.json()).toMatchObject({ id, result: { tools: expect.arrayContaining([expect.objectContaining({ name: 'view_cart' })]) } });
   }
 });
 
@@ -94,8 +94,8 @@ test('rejects malformed JSON, oversized bodies and mismatched metadata', async (
 test('rejects unexpected tool arguments', async () => {
   const res = await post(JSON.stringify({
     ...list, method: 'tools/call',
-    params: { _meta: meta, name: 'get_server_info', arguments: { userId: 'not-the-caller' } },
-  }), { ...headers, 'Mcp-Method': 'tools/call', 'Mcp-Name': 'get_server_info' });
+    params: { _meta: meta, name: 'view_cart', arguments: { userId: 'not-the-caller' } },
+  }), { ...headers, 'Mcp-Method': 'tools/call', 'Mcp-Name': 'view_cart' });
   expect(await res.json()).toMatchObject({ result: { isError: true } });
 });
 

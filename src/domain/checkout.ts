@@ -78,6 +78,9 @@ export function placeOrder(db: Db, userId: string, input: unknown, secondsPerMin
     await tx.update(carts).set({ closedAt: sql`clock_timestamp()`, version: current.version + 1 })
       .where(eq(carts.id, proof.cartId));
     return { orderId: order.id, status: order.status, total: order.total, etaMinutes: order.etaMinutes,
-      createdAt: order.createdAt, warnings: current.warnings };
+      createdAt: order.createdAt, warnings: current.warnings,
+      items: current.items.map(({ dishId, name, quantity, unitPrice, subtotal }) => ({
+        dishId, name, quantity, unitPrice, subtotal,
+      })) };
   });
 }

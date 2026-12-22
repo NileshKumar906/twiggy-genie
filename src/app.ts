@@ -53,7 +53,7 @@ export function createApp(env: NodeJS.ProcessEnv) {
   app.use('/api', apiRoutes(db, production, secondsPerMinute));
 
   const onerror = (error: Error) => logFailure('mcp', error);
-  const mcp = createMcpHandler(buildServer, { legacy: 'stateless', onerror });
+  const mcp = createMcpHandler(ctx => buildServer(ctx, db, secondsPerMinute), { legacy: 'stateless', onerror });
   const handle = toNodeHandler(mcp, { maxRequestBodySize: 64 * 1024, onerror });
   app.all('/mcp', async (req, res) => {
     res.set('Cache-Control', 'no-store');

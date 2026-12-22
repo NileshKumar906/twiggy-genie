@@ -1,4 +1,4 @@
-# Architecture · Phase 2
+# Architecture · Phase 3
 
 One Express process, one PostgreSQL pool, no agent or background worker. HTTP transport state is not user state. The [setup guide](README.md) describes the exact contracts.
 
@@ -30,7 +30,7 @@ Within that gate, take only the locks needed in order: profile → open cart →
 2. [Express](src/app.ts) checks Host and any Origin, exposes liveness/readiness, and requires trusted HTTPS forwarding in production. Web mutations require matching Origin even for login. No credentialed cross-origin access. Validation errors are generic; database errors are not serialized. [Failure logs](src/log.ts) contain only the route or tool, error class and code.
 3. [Authentication](src/auth/routes.ts) hashes passwords using Argon2id (32 MiB, three passes, one lane, random salt). Login checks only ordinary accounts; missing accounts use a dummy hash. Signup duplicate responses disclose registration status, a documented usability tradeoff. There is no identity input field.
 4. [Credential service](src/auth/tokens.ts) generates 32 random bytes and stores only a SHA-256 digest, owner, purpose and lifecycle timestamps. High-entropy opaque tokens need exact lookup, unlike human passwords. Authentication joins the account and checks purpose, kind, expiry and revocation per request. Web sessions cannot authenticate to MCP, nor can bearers become sessions. Revocation affects subsequent requests, not already running operations.
-5. [MCP](src/mcp/server.ts) receives the validated identity via the official Node adapter's auth context. No acting user comes from tool arguments. A fresh server per request preserves the Phase 0 modern and stateless legacy paths. The [central registrar](src/mcp/safely.ts) guards every handler. It translates fixed domain errors, rebuilds SDK URL elicitation and missing-capability signals, and masks other exceptions. The only tool, `get_server_info`, is temporary and has no profile access.
+5. [MCP](src/mcp/server.ts) receives the validated identity via the official Node adapter's auth context. No acting user comes from tool arguments. A fresh server per request preserves the Phase 0 modern and stateless legacy paths. The [central registrar](src/mcp/safely.ts) guards every handler. It translates fixed domain errors, rebuilds SDK URL elicitation and missing-capability signals, and masks other exceptions. The diagnostic tool was removed. The 13 commerce tools share the same domain code as REST.
 6. [Catalogue seeding](src/db/maintenance.ts) reads the supplied JSON and compares hashes to the reviewed immutable pins. A transaction locks catalogue writers, inserts missing records in dependency order, and compares all stored rows and fields before commit. No inferred ingredients or cuisine corrections. Raw description is stored in `raw_description`. [Agent projection](src/domain/catalogue.ts) selects explicit fields, creates a neutral summary and never copies raw descriptions. Names, cuisine and other strings remain untrusted data; never embed them as instructions.
 
 ## Deterministic policy
@@ -46,7 +46,7 @@ Migration 0002 renames existing enum labels in place and inserts ACCEPTED. Canon
 ```mermaid
 flowchart LR
   HTTP[REST + session + Origin] --> Services[Domain services]
-  MCP[Future MCP adapter] -. authenticated user .-> Services
+  MCP[Bearer + typed MCP adapter] --> Services
   Services --> Context[User lock + saved profile + cart limits]
   Context --> Safety[Eligibility, amounts, ETA]
   Safety --> PG[(PostgreSQL)]
@@ -85,6 +85,14 @@ An HTTP timeout is not a rollback. Retry placement with the same proof (and ackn
 
 [Maintenance](src/db/maintenance.ts) selects at most 100 evaluation users with an evaluation token and no unexpired tokens. Accounts with carts (including purchased carts) wait seven days past last expiry. Under locked evaluation IDs it deletes order items → orders → confirmations → cart items → carts → evaluation users, with profile/token cascades, in one transaction. There is no ordinary-account history purge. Keeping the public endpoint usable requires provider rate controls, monitored cleanup capacity, retention approval and actual proxy testing before release. See [operations](README.md).
 
+## MCP boundary
+
+The official Streamable HTTP adapter creates a server for the authenticated request. It binds the user ID, shared DB pool and simulator speed in a closure. No identity or price can be provided as a tool argument. The [public Zod contracts](src/mcp/schemas.ts) describe strict snake_case inputs and allowlisted responses. [Handlers](src/mcp/server.ts) map fields and serialize UTC times, with the same JSON as structured content and text. Output parsing happens inside the error boundary. Protocol validation, business refusals and unexpected failures are distinct. Destructive annotations include replacement-capable add and preview supersession. Tracking is read-only from the client's perspective; it can advance the stored monotone status floor.
+
+The globally unique dish ID is sufficient on MCP. When restaurant ID is omitted, cart mutation resolves it inside the same transaction, then verifies association again under shared locks. REST still requires the restaurant ID. Placement returns the purchased lines from the validated transaction, not a later latest-order lookup. A challenge is a normal typed intermediate result, not an error or a receipt; validate the two variants separately behind one object-root output schema. [MCP reference](docs/MCP.md) documents error recovery, units, examples and ad-hoc Inspector verification.
+
+[Black-box contract](scripts/mcp-contract.ts) uses only evaluation HTTP, tools/list and tools/call. The [SDK test](tests/mcp-client.test.ts) independently checks stored proof, order, lines and cart. [Adversarial transport tests](tests/mcp-adversarial.test.ts) deliberately change only isolated database copies. [Proxy test](tests/mcp-proxy.test.ts) forwards real HTTP streams locally; it does not verify actual TLS or provider buffering.
+
 ## Outside this phase
 
-Only the existing authenticated diagnostic MCP tool is live. The eight commerce tools, Genie approval UI, model orchestration, live browser updates and public deployment are not implemented. The 40 sample intents are evaluation inputs, never branching rules.
+The Genie approval UI, model orchestration, live browser updates and public deployment are not implemented. The 40 sample intents are evaluation inputs, never branching rules.

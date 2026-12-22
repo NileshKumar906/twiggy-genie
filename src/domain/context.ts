@@ -31,7 +31,10 @@ export function mergeLimits(profile: Profile, old: Limits, next: Limits, mode: '
     combined[key] = next[key];
   }
   if (next.allergens) combined.allergens = [...new Set([...(old.allergens ?? []), ...next.allergens])].sort();
-  return restrictions.parse(combined);
+  // Two individually valid declarations can exceed the cumulative bound. Never truncate exclusions.
+  const checked = restrictions.safeParse(combined);
+  if (!checked.success) throw new DomainError('INVALID_CONSTRAINT');
+  return checked.data;
 }
 
 export function effective(profile: Profile, limits: Limits) {

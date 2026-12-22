@@ -1,6 +1,17 @@
-# Twiggy Genie · Phase 2
+# Twiggy Genie · Phase 3
 
-PostgreSQL-backed accounts, profiles, catalogue, deterministic commerce REST API and a stateless bearer-authenticated MCP endpoint. **MCP still exposes only the Phase 1 diagnostic tool.** No commerce adapter, Genie agent, browser UI or public deployment. See [architecture and ERD](ARCHITECTURE.md), [AI use](AI_USAGE.md) and [checkpoint inventory](docs/CHECKPOINT.md).
+Remote MCP commerce server, REST API and transactional PostgreSQL engine. **Local verification only:** no public deployment, Genie agent, frontend or model-based score. [Architecture](ARCHITECTURE.md) · [AI use](AI_USAGE.md) · [Git review](docs/CHECKPOINT.md).
+
+## Evaluator quick start
+
+Use a running, migrated and seeded instance (local setup below). [Full tool contracts, Inspector setup and deployment checklist](docs/MCP.md).
+
+1. POST `/api/eval/token` with Content-Type application/json and `{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}`. Response: `{"token":"<opaque bearer>"}`. Keep it private. Each call creates a fresh isolated account.
+2. In Inspector or another MCP client select **Streamable HTTP**, URL `http://127.0.0.1:3000/mcp` locally (HTTPS on a host). Set `Authorization: Bearer <token>` for every request. Connect → Tools. Discovery lists eight required tools plus five cart-edit tools.
+3. Call `search_restaurants` with `{"dish_name":"Mysore Masala Dosa","restaurant_id":"R001"}`, `get_menu` with `{"restaurant_id":"R001"}` and `add_to_cart` with `{"dish_id":"D0001","quantity":1}`. Then `view_cart` and `preview_order` with empty objects.
+4. Show the returned summary. **Wait for explicit approval** before `place_order` with `{"confirmation_id":"<preview UUID>"}`. Above ₹2,000, ask again and pass the challenge as `acknowledgement` on the same proof. Track with `track_order` (latest by default). Use `cancel_order` with `order_id` only if requested, before PREPARING.
+
+For an automated isolated simulation, run `npm.cmd run smoke:mcp` after setup. It never uses a persistent application database. Inspector Web also returned structured results for search and cart inspection; the final 13-tool list showed no schema portability warnings.
 
 ## Verify without a persistent database
 
@@ -58,7 +69,7 @@ $result.Content
 Remove-Variable issued,headers
 ```
 
-The last call uses the stateless legacy path and may return SSE. For modern discovery and invocation see [the real SDK client test](tests/mcp-client.test.ts). Use Streamable HTTP at `/mcp`, bearer auth on every request, no session cookie. In Inspector use HTTP, add the Authorization header privately, connect, then **Tools → get_server_info → Execute Tool** with `{}`. Do not export a configuration containing a token. Inspector 2.20.0 needs a newer Node patch than 22.17 (tested separately on 22.24.0).
+The last call uses the stateless legacy path and may return SSE. For modern discovery and invocation see [the real SDK client test](tests/mcp-client.test.ts). Use Streamable HTTP at `/mcp`, bearer auth on every request, no session cookie. In Inspector use HTTP, add the Authorization header privately, connect, then **Tools → view_cart → Execute Tool** with `{}`. Do not export a configuration containing a token. Inspector 2.20.0 needs a newer Node patch than 22.17 (tested separately on 22.24.0).
 
 ## HTTP contract
 
@@ -73,7 +84,7 @@ Use JSON. Identity comes from validated server-side tokens, never request IDs. S
 | POST /api/mcp/tokens | Web session, empty object. Returns 201 with `id`, `token` (shown once), `expiresAt`. Save the id to revoke. Valid 30 days. |
 | DELETE /api/mcp/tokens/:id | Web session; only own external MCP tokens. Returns 204 or 404. |
 | POST /api/eval/token | Public; each successful request creates a new user, profile and 24-hour credential in one transaction. Response contains **only** `{"token":"<opaque bearer>"}`. No login, shared secret or CAPTCHA. |
-| /mcp | Accepts valid external MCP and evaluation bearer tokens only. Invalid/expired/revoked credentials return 401 with a Bearer challenge. Exactly one temporary read-only tool. |
+| /mcp | Accepts valid external MCP and evaluation bearer tokens only. Invalid/expired/revoked credentials return 401 with a Bearer challenge. 13 typed commerce tools. |
 
 **Profile PUT example** (send the full allergen declaration including any previously unsupported values):
 
@@ -164,7 +175,9 @@ Great-circle distance × 1.3, 25 km/h, travel rounded up to a minute, plus the s
 
 ## Evidence and dependencies
 
-**Current Windows verification (uppercase C: checkout, isolated PostgreSQL 18.4):** Stage A passed 52 tests in 9 files before commerce work. Phase 2 passed **90/90 in 13 files** including the 1,536,000 policy comparisons, clean and populated-upgrade migrations, real REST requests, injected last-write rollback, app restart with a new speed, the three exact high-value boundaries and owner isolation. [Race tests](tests/concurrency.test.ts): 24 placements → one order and 23 used proofs; 16 concurrent adds → one active cart with quantity 16; six simultaneous previews → one valid proof. Controlled database locks tested edit ordering, expiry and cancellation crossing into preparation. Both gates passed strict TypeScript, production build, separate modern/legacy smoke (2/2), six original digests and npm audit (zero known vulnerabilities). Drizzle generation reported no schema drift. Dataset result: pass with warnings (zero spice and untrusted descriptions), not a clean content endorsement. These are local results, not scores on the 40 sample intents or live evaluator results.
+**Phase 3, Windows/real PostgreSQL:** 115 tests in 15 files, both SDK contracts (modern 2026-07-28 and legacy 2025-11-25) and both Inspector 2.20.0 CLI flows passed. Strict Inspector discovery reported no diagnostics after a nullable-schema portability fix. Inspector Web showed 13 tools, required confirmation fields and successful structured cart output. Tests include a trusted-proxy simulation, SQL failures through all 13 tools, 24 concurrent MCP placements producing one purchase, both REST and MCP constraint overflow, plus the original REST concurrency suite. These are simulated transactions over actual HTTP and PostgreSQL, not a live ingress or agent score.
+
+**Historical baseline (uppercase C: checkout, isolated PostgreSQL 18.4):** Stage A passed 52 tests in 9 files before commerce work. Phase 2 passed **90/90 in 13 files** including the 1,536,000 policy comparisons, clean and populated-upgrade migrations, real REST requests, injected last-write rollback, app restart with a new speed, the three exact high-value boundaries and owner isolation. [Race tests](tests/concurrency.test.ts): 24 placements → one order and 23 used proofs; 16 concurrent adds → one active cart with quantity 16; six simultaneous previews → one valid proof. Controlled database locks tested edit ordering, expiry and cancellation crossing into preparation. Both gates passed strict TypeScript, production build, separate modern/legacy smoke (2/2), six original digests and npm audit (zero known vulnerabilities). Drizzle generation reported no schema drift. Dataset result: pass with warnings (zero spice and untrusted descriptions), not a clean content endorsement. These are local results, not scores on the 40 sample intents or live evaluator results.
 
 Focused reruns from the repository root after setup:
 

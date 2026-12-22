@@ -7,7 +7,8 @@ import { logFailure } from '../log.ts';
 
 type Register = (
   name: string,
-  config: { inputSchema: z.ZodObject; outputSchema?: z.ZodObject; description?: string; annotations?: { readOnlyHint: boolean } },
+  config: { inputSchema: z.ZodObject; outputSchema?: z.ZodObject; description?: string;
+    annotations?: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean } },
   run: (args: Record<string, unknown>) => Promise<CallToolResult>,
 ) => void;
 
@@ -27,7 +28,7 @@ export function toolServer(info: { name: string; version: string }, define: (reg
         }
         if (!(error instanceof DomainError)) logFailure('tool ' + name, error);
         const failure = errorBody(error);
-        return { isError: true, structuredContent: failure, content: [{ type: 'text', text: failure.message }] };
+        return { isError: true, structuredContent: failure, content: [{ type: 'text', text: JSON.stringify(failure) }] };
       }
     });
   });

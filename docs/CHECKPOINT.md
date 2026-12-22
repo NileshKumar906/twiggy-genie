@@ -1,6 +1,40 @@
-# Phase 2 review inventory
+# Phase 3 review inventory
 
-There was no existing Git commit. These **64 paths** are the entire proposed first checkpoint, not a patch against an assumed Git baseline. The classification uses a byte comparison against the ignored pre-Stage-A archive. The inventory includes itself. No archived source path was removed. No commit, push or public upload was made.
+Verified baseline: `main` at `97c5604` (also the local `origin/main` ref). Phase 3 is an uncommitted delta against that checkpoint. No schema, package, credential, environment or dataset change is needed. Review the 17 modified and seven new paths below. `git diff 97c5604` alone omits untracked files: also check `git status --short`. Before committing, review the staged diff and run `git diff --cached --check`. Suggested message: `feat: expose authenticated commerce tools over MCP and verify real-client ordering`.
+
+## New in Phase 3
+
+- [docs/MCP.md](../docs/MCP.md)
+- [scripts/inspector.ts](../scripts/inspector.ts)
+- [scripts/mcp-contract.ts](../scripts/mcp-contract.ts)
+- [src/mcp/schemas.ts](../src/mcp/schemas.ts)
+- [tests/mcp-adversarial.test.ts](../tests/mcp-adversarial.test.ts)
+- [tests/mcp-proxy.test.ts](../tests/mcp-proxy.test.ts)
+- [tests/test-url.ts](../tests/test-url.ts)
+
+## Modified in Phase 3
+
+- [AI_USAGE.md](../AI_USAGE.md)
+- [ARCHITECTURE.md](../ARCHITECTURE.md)
+- [README.md](../README.md)
+- [docs/CHECKPOINT.md](../docs/CHECKPOINT.md)
+- [scripts/test.ts](../scripts/test.ts)
+- [src/app.ts](../src/app.ts)
+- [src/commerce.ts](../src/commerce.ts)
+- [src/domain/cart.ts](../src/domain/cart.ts)
+- [src/domain/checkout.ts](../src/domain/checkout.ts)
+- [src/domain/context.ts](../src/domain/context.ts)
+- [src/domain/errors.ts](../src/domain/errors.ts)
+- [src/domain/search.ts](../src/domain/search.ts)
+- [src/mcp/safely.ts](../src/mcp/safely.ts)
+- [src/mcp/server.ts](../src/mcp/server.ts)
+- [tests/fixture.ts](../tests/fixture.ts)
+- [tests/http.test.ts](../tests/http.test.ts)
+- [tests/mcp-client.test.ts](../tests/mcp-client.test.ts)
+
+## Historical Phase 2 review inventory
+
+The following **64 paths** formed the original checkpoint, subsequently committed and pushed by the user. The Phase 2 classification used a byte comparison against the ignored pre-Stage-A archive.
 
 Review the diff and secret exclusions locally before staging only these paths. Never include private environment files, credentials, authentication values, backups, installed packages, builds or official input data. The example environment is intentionally blank for the database URL. The integrity report and hash pins are metadata only. The first two migrations and their snapshots remain byte-identical. Keep generated migration metadata and reviewed SQL together.
 
