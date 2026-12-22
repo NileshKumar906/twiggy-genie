@@ -1,10 +1,10 @@
-import { readConfig } from '../config/env.ts';
+import { readDatabaseConfig } from '../config/env.ts';
 import { connect } from './client.ts';
 import { cleanup, migrateDatabase, seed } from './maintenance.ts';
 
 async function main() {
-  const config = readConfig(process.env);
-  const db = connect(config.databaseUrl);
+  const config = readDatabaseConfig(process.env);
+  const db = connect(config.databaseUrl, config.databaseCa, 1);
   try {
     switch (process.argv[2]) {
       case 'migrate':

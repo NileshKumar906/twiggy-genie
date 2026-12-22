@@ -1,0 +1,10 @@
+[build]
+builder = "DOCKERFILE"
+
+[deploy]
+healthcheckPath = "/readyz"
+healthcheckTimeout = 180
+restartPolicyType = "ALWAYS"
+numReplicas = 1
+sleepApplication = false
+drainingSeconds = 15

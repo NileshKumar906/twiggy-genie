@@ -7,7 +7,7 @@ const source = 'https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twi
 const expected: Record<string, string> = JSON.parse(readFileSync('docs/official-sha256.json', 'utf8'));
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const input = process.argv[2];
-const zip = input ? readFileSync(input) : await fetch(source, { signal: AbortSignal.timeout(30000) }).then(async r => {
+const zip = input ? readFileSync(input) : await fetch(source, { redirect: 'error', signal: AbortSignal.timeout(30000) }).then(async r => {
   if (!r.ok) throw new Error('Official ZIP unavailable; pass the downloaded ZIP path instead');
   return new Uint8Array(await r.arrayBuffer());
 });

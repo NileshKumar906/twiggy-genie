@@ -84,6 +84,8 @@ A preview lasts five minutes. Cart/profile changes and superseding previews revo
 
 ## Local verification and official Inspector
 
+For a **deployed simulation** use the [public release checks](RAILWAY.md#public-verification) instead. The local test launcher does not contact Railway.
+
 From the project root after the [standard setup](../README.md), run `npm run smoke:mcp` for the two official SDK flows. The [black-box harness](../scripts/mcp-contract.ts) consumes only HTTP token issuance, discovery and invocation. The test separately checks actual database state. `npm test -- tests/mcp-adversarial.test.ts tests/mcp-proxy.test.ts` runs the attack suite and a simulated trusted HTTP proxy. These are deterministic protocol tests, **not** natural-language intent scores.
 
 To repeat the real Inspector tests on Windows (PowerShell, separate ignored installs):

@@ -1,8 +1,16 @@
 import { expect, test } from 'vitest';
 import { connectClient, discover, evaluation, finish, prepare, sdkCall } from '../scripts/mcp-contract.ts';
 import { useServer } from './fixture.ts';
+import { deploymentContract } from '../scripts/deployment-contract.ts';
 
 const f = useServer(true);
+test('deployment acceptance harness reconnects to a restarted app on the same database', async () => {
+  await deploymentContract(f.url, async () => {
+    await f.restart('3');
+    return f.url;
+  });
+}, 30000);
+
 test.each(['modern', 'legacy'] as const)('official SDK: %s fresh evaluation user, discovery, order and cancellation', async era => {
   const authorization = await evaluation(f.url);
   const { client, transport } = await connectClient(f.url, authorization, era);

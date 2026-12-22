@@ -1,9 +1,14 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 
-export function connect(databaseUrl: string) {
+export function connect(databaseUrl: string, ca?: string, max = 8) {
+  const url = new URL(databaseUrl);
+  const verified = url.search === '?sslmode=verify-full';
+  // pg parses URL options last; don't let sslmode replace the pinned CA.
+  if (verified) url.search = '';
   const pool = new Pool({
-    connectionString: databaseUrl, max: 8, connectionTimeoutMillis: 3000,
+    connectionString: url.href, max, connectionTimeoutMillis: 3000,
+    ...(verified ? { ssl: { rejectUnauthorized: true, ...(ca ? { ca } : {}) } } : {}),
     idleTimeoutMillis: 30000, statement_timeout: 10000, idle_in_transaction_session_timeout: 15000,
   });
   pool.on('error', () => console.error('Idle database connection lost'));

@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!tsconfig*.json
+!src/
+!src/**
+!migrations/
+!migrations/**
+!docs/official-sha256.json
+!docs/dataset-integrity.json
+!scripts/acquire.ts

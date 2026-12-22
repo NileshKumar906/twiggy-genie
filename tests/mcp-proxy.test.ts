@@ -5,9 +5,9 @@ import { connectClient, discover, evaluation, sdkCall } from '../scripts/mcp-con
 import { createApp } from '../src/app.ts';
 import { testUrl } from './test-url.ts';
 
-test('production mode: simulated trusted proxy streams both MCP eras with a freshly issued token', async () => {
+test.each([undefined, 'enforce'])('production mode: simulated proxy streams both MCP eras (Railway mode: %s)', async mode => {
   const service = createApp({ NODE_ENV: 'production', DATABASE_URL: testUrl(), TRUSTED_PROXY: '127.0.0.1',
-    PUBLIC_ORIGIN: 'https://genie.example' });
+    PUBLIC_ORIGIN: 'https://genie.example', RAILWAY_EDGE_MODE: mode });
   const app = service.app.listen(0, '127.0.0.1');
   await once(app, 'listening');
   const backend = app.address();
@@ -16,7 +16,7 @@ test('production mode: simulated trusted proxy streams both MCP eras with a fres
   const proxy = createServer((req, res) => {
     const forward = request({ hostname: '127.0.0.1', port: backend.port, path: req.url, method: req.method,
       headers: { ...req.headers, host: 'genie.example', 'x-forwarded-proto': 'https',
-        'x-forwarded-for': '192.0.2.15', 'x-forwarded-host': 'genie.example' } }, upstream => {
+        'x-real-ip': '192.0.2.15', 'x-forwarded-for': '192.0.2.99', 'x-forwarded-host': 'genie.example' } }, upstream => {
       res.writeHead(upstream.statusCode!, upstream.headers);
       upstream.pipe(res);
     });

@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { hostHeaderValidation } from '@modelcontextprotocol/express';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler } from '@modelcontextprotocol/server';
@@ -12,8 +13,8 @@ import { logFailure } from './log.ts';
 import { buildServer } from './mcp/server.ts';
 
 export function createApp(env: NodeJS.ProcessEnv) {
-  const { production, host, port, origin, proxy, databaseUrl, probe, secondsPerMinute } = readConfig(env);
-  const db = connect(databaseUrl);
+  const { production, host, port, origin, proxy, databaseUrl, databaseCa, probe, secondsPerMinute, edge } = readConfig(env);
+  const db = connect(databaseUrl, databaseCa);
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', proxy ?? false);
@@ -34,12 +35,26 @@ export function createApp(env: NodeJS.ProcessEnv) {
     }
     next();
   });
-  app.get('/healthz', (_req, res) => { res.json({ status: 'ok' }); });
+  app.get('/healthz', (req, res) => {
+    if (edge === 'observe' && req.headers.host === origin?.host && req.get('X-Twiggy-Probe') === 'edge') {
+      const realIp = req.get('X-Real-IP') ?? '';
+      // Never log client headers, the real client IP, request URL or credentials.
+      console.log('Ingress probe', JSON.stringify({ peer: req.socket.remoteAddress,
+        https: req.get('X-Forwarded-Proto') === 'https', host: req.get('X-Forwarded-Host') === origin?.host,
+        singleIp: !!isIP(realIp), spoofSurvived: realIp.includes('192.0.2.123'),
+        xffPresent: !!req.get('X-Forwarded-For') }));
+    }
+    res.set('Cache-Control', 'no-store').json({ status: 'ok' });
+  });
   app.get('/readyz', async (_req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
       await db.$client.query(`SELECT carts.version, confirmations.consumed_at, orders.seconds_per_minute, order_items.name
         FROM users, profiles, tokens, restaurants, dishes, carts, cart_items, confirmations, orders, order_items LIMIT 0`);
+      if (edge) {
+        const result = await db.$client.query('SELECT (SELECT count(*) FROM restaurants) = 120 AND (SELECT count(*) FROM dishes) = 3000 AS seeded');
+        if (!result.rows[0]?.seeded) { res.status(503).json({ status: 'unavailable' }); return; }
+      }
       res.json({ status: 'ready' });
     } catch (error) {
       logFailure('GET /readyz', error);
@@ -47,7 +62,18 @@ export function createApp(env: NodeJS.ProcessEnv) {
     }
   });
   app.use((req, res, next) => {
+    if (edge === 'observe') { res.status(503).json({ error: 'INGRESS_NOT_ENABLED' }); return; }
     if (production && (!req.secure || req.headers['x-forwarded-proto'] !== 'https')) { res.status(403).json({ error: 'HTTPS_REQUIRED' }); return; }
+    if (edge === 'enforce') {
+      // req.secure above requires the socket peer to match the explicit proxy list.
+      const ip = req.get('X-Real-IP') ?? '';
+      if (req.get('X-Forwarded-Host') !== origin?.host || !isIP(ip) || ip.includes('%')) {
+        res.status(403).json({ error: 'FORBIDDEN' }); return;
+      }
+      // Never derive rate-limit identity from a client-supplied chain.
+      req.headers['x-forwarded-for'] = ip;
+      delete req.headers.forwarded;
+    }
     next();
   });
   app.use('/api', apiRoutes(db, production, secondsPerMinute));

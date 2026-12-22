@@ -7,13 +7,17 @@ export const required = ['search_restaurants', 'get_menu', 'add_to_cart', 'view_
 export const edits = ['update_cart_item', 'remove_from_cart', 'swap_cart_item', 'clear_cart', 'update_order_constraints'];
 
 export async function evaluation(base: string, profile: object = {}) {
-  const response = await fetch(new URL('/api/eval/token', base), { method: 'POST',
+  const response = await fetch(new URL('/api/eval/token', base), { method: 'POST', redirect: 'error',
+    signal: AbortSignal.timeout(20000),
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 500, ...profile }) });
   assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') ?? '', /^application\/json\b/);
+  assert.match(response.headers.get('cache-control') ?? '', /no-store/);
   const body = await response.json();
   assert.deepEqual(Object.keys(body), ['token']);
   assert.equal(typeof body.token, 'string');
+  assert(/^[\w-]{43}$/.test(body.token));
   return 'Bearer ' + body.token;
 }
 
@@ -22,7 +26,7 @@ export async function connectClient(base: string, authorization: string, era: 'm
     versionNegotiation: { mode: era === 'modern' ? { pin: '2026-07-28' } : 'legacy' },
   });
   const transport = new StreamableHTTPClientTransport(new URL('/mcp', base), {
-    requestInit: { headers: { authorization } },
+    requestInit: { headers: { authorization }, redirect: 'error' },
   });
   try {
     await client.connect(transport);

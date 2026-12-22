@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { once } from 'node:events';
 import { connect } from '../src/db/client.ts';
 import { migrateDatabase } from '../src/db/maintenance.ts';
+import { configureTestTls, verifyTestTls } from './test-tls.ts';
 
 // Always provision a private SCRAM cluster. Never use a caller's DB or drop any database.
 async function run() {
@@ -27,8 +28,10 @@ async function run() {
     execFileSync('initdb', ['-D', cluster, '-U', 'twiggy_test', '--auth=scram-sha-256',
       '--pwfile=' + pwfile, '--no-locale', '-E', 'UTF8', '--no-sync'], common);
     unlinkSync(pwfile);
+    const tls = process.argv[2] === '--tls';
+    if (tls) configureTestTls(cluster);
     execFileSync('pg_ctl', ['-D', cluster, '-l', join(work, 'pg.log'), '-o',
-      '-h 127.0.0.1 -p ' + address.port + (process.platform === 'win32' ? '' : " -c unix_socket_directories=''"),
+      '-h 127.0.0.1 -p ' + address.port + (tls ? ' -c ssl=on' : '') + (process.platform === 'win32' ? '' : " -c unix_socket_directories=''"),
       '-w', 'start'], { ...common, stdio: 'ignore' });
     running = true;
     const base = `postgresql://twiggy_test:${password}@127.0.0.1:${address.port}/`;
@@ -37,6 +40,7 @@ async function run() {
       await admin.$client.query('CREATE DATABASE twiggy_test');
     } finally { await admin.$client.end(); }
     const testUrl = base + 'twiggy_test';
+    if (tls) return await verifyTestTls(cluster, testUrl);
     const db = connect(testUrl);
     try {
       await migrateDatabase(db);
