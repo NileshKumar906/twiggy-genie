@@ -1,0 +1,25 @@
+# AI-assisted work
+
+## Phase 0
+
+Codex inspected the repository and official dataset; checked SDK documentation, registry metadata and installed exports; implemented TypeScript setup, a temporary bearer-protected Express/MCP spike, offline dataset verification, tests and documentation. Live SDK, Inspector CLI and web checks ran. A raw legacy test was corrected to read actual SSE rather than assuming JSON. The initial shared token is no longer accepted.
+
+## Phase 1
+
+Codex re-read Phase 0 and reran its tests, checked installed PostgreSQL, Drizzle/pg and Argon2 compatibility, implemented the relational schema, generated and inspected migration SQL, added transactional seeding, account/session/profile/evaluation/MCP authentication, pure policies, an allowlisted projection and tests. No official input was edited. Intents were not used to special-case application behavior.
+
+Tests used a separate real PostgreSQL cluster, not the existing service. Windows sandbox restrictions prevented initdb, so tests ran outside the sandbox. A server startup hang traced to inherited process pipes; pg_ctl now redirects startup output. A scoped dev-only dependency override resolved the npm audit advisory. The [README](README.md) records verification and boundaries.
+
+Inspector CLI calls passed with Phase 1 tokens. One extra SDK call after two synchronous Inspector subprocesses failed negotiation in a one-off probe. The probe was switched to nonblocking subprocesses; two reruns passed, including one without intermediate readiness checks. The precise cause was not established. Automated SDK regression tests passed independently. No Phase 1 browser Inspector, production proxy or remote evaluator claim.
+
+Phase 1 ended without paid provisioning, public deployment, push, commit or human review. The developer remains responsible for understanding and reviewing every submitted change.
+
+## Independent review and Stage A
+
+Claude Code independently audited Phase 1, added ownership and checkout constraints, corrected omitted temporary restrictions, improved configuration errors, logging and MCP error handling, and added tests. Its lowercase order enum omitted ACCEPTED. Codex retained the security work, replaced optional wrapping with central guarded registration, separated inferred restrictions, pinned acquisition and verification, and corrected the enum via additive migration 0002 with clean and populated-upgrade tests. Prior persistent migration history was unknown; no private credentials were inspected. Baseline: 51 tests. Stage A: 52 tests, both SDK smoke cases, typecheck, build, data integrity and npm audit passed before starting commerce.
+
+## Phase 2
+
+Codex designed and implemented the REST/domain services, database migration, simulation, bounded cleanup, proxy hardening, tests and documentation. Tests use throwaway PostgreSQL databases, not a production instance. The first REST run caught a mistaken assumption about raw timestamp decoding; database time now uses explicit epoch milliseconds. A test expecting all 25 dishes at R001 to exceed spice zero was corrected to the observed 24. Tests changed only isolated database copies to exercise exact price thresholds, time boundaries and rollback, never the official files. The official ZIP matched the original pins. The review inventory compares against a local pre-correction archive, not invented Git history.
+
+No competition score, end-to-end human consent, production deployment, new Inspector UI verification, LLM integration, eight-tool adapter, push, commit or independent human sign-off is claimed. See [verification](README.md) for measured results and scope.

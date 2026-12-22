@@ -1,0 +1,90 @@
+# Architecture · Phase 2
+
+One Express process, one PostgreSQL pool, no agent or background worker. HTTP transport state is not user state. The [setup guide](README.md) describes the exact contracts.
+
+## Relational model
+
+```mermaid
+erDiagram
+  USERS ||--o| PROFILES : owns
+  USERS ||--o{ TOKENS : authenticates
+  RESTAURANTS ||--o{ DISHES : lists
+  USERS ||--o{ CARTS : owns
+  CARTS ||--o{ CART_ITEMS : contains
+  DISHES ||--o{ CART_ITEMS : identifies
+  CARTS ||--o{ CONFIRMATIONS : previews
+  CONFIRMATIONS ||--o| ORDERS : authorizes
+  ORDERS ||--o{ ORDER_ITEMS : snapshots
+  DISHES ||--o{ ORDER_ITEMS : identifies
+```
+
+[Schema](src/db/schema.ts) → [versioned migrations](migrations/). Ordinary users have a unique normalized email and password hash. Evaluation accounts have neither. Profiles are optional for ordinary users; the evaluation route creates one atomically. Credential hashes are unique. Only credentials and profiles cascade on user deletion. A partial unique index allows one open cart per user. Composite foreign keys preserve ownership from cart through confirmation to order. A confirmation can back at most one order, and so can a cart. Confirmations store the snapshot and total the user was shown. Orders also reference their cart, status, destination and ETA. Each item key is unique within its parent; quantities and prices are positive integers. Order items freeze dish ID, quantity, unit price and display name (name may be null for upgraded historical rows).
+
+**Serialization rule:** use one Drizzle transaction at PostgreSQL READ COMMITTED. Lock the authenticated users row FOR UPDATE **before** reading dependent state, even for first-cart creation. No application writer can race past that point for the same user; different users need not acquire each other’s locks. [Profile PUT](src/auth/routes.ts) does the same, preserves normalized no-ops and increments version/revokes proofs on meaningful changes.
+
+Within that gate, take only the locks needed in order: profile → open cart → lines in dish-ID order → restaurant and dishes (FOR SHARE, dishes sorted by ID) → confirmation → order. Shared catalogue locks exclude price, label and availability writes until commit. Reads that can affect checkout are on the same transaction object; no pool query, model call, browser round trip or network service occurs between validation and commit. Order reads/cancellation also take the user lock before order locks. Cleanup skips busy users. The unique indexes and ownership FKs are independent backstops, not replacements for synchronization.
+
+## Request walkthrough
+
+1. [Startup](src/server.ts) validates [configuration](src/config/env.ts), creates a lazy [pool](src/db/client.ts) (8 connections, 3 s connection timeout, 10 s statement timeout) and binds HTTP. On shutdown stop accepting requests, drain up to five seconds, close MCP then the pool.
+2. [Express](src/app.ts) checks Host and any Origin, exposes liveness/readiness, and requires trusted HTTPS forwarding in production. Web mutations require matching Origin even for login. No credentialed cross-origin access. Validation errors are generic; database errors are not serialized. [Failure logs](src/log.ts) contain only the route or tool, error class and code.
+3. [Authentication](src/auth/routes.ts) hashes passwords using Argon2id (32 MiB, three passes, one lane, random salt). Login checks only ordinary accounts; missing accounts use a dummy hash. Signup duplicate responses disclose registration status, a documented usability tradeoff. There is no identity input field.
+4. [Credential service](src/auth/tokens.ts) generates 32 random bytes and stores only a SHA-256 digest, owner, purpose and lifecycle timestamps. High-entropy opaque tokens need exact lookup, unlike human passwords. Authentication joins the account and checks purpose, kind, expiry and revocation per request. Web sessions cannot authenticate to MCP, nor can bearers become sessions. Revocation affects subsequent requests, not already running operations.
+5. [MCP](src/mcp/server.ts) receives the validated identity via the official Node adapter's auth context. No acting user comes from tool arguments. A fresh server per request preserves the Phase 0 modern and stateless legacy paths. The [central registrar](src/mcp/safely.ts) guards every handler. It translates fixed domain errors, rebuilds SDK URL elicitation and missing-capability signals, and masks other exceptions. The only tool, `get_server_info`, is temporary and has no profile access.
+6. [Catalogue seeding](src/db/maintenance.ts) reads the supplied JSON and compares hashes to the reviewed immutable pins. A transaction locks catalogue writers, inserts missing records in dependency order, and compares all stored rows and fields before commit. No inferred ingredients or cuisine corrections. Raw description is stored in `raw_description`. [Agent projection](src/domain/catalogue.ts) selects explicit fields, creates a neutral summary and never copies raw descriptions. Names, cuisine and other strings remain untrusted data; never embed them as instructions.
+
+## Deterministic policy
+
+[Policy](src/domain/policy.ts) takes typed data, no I/O. Diet sets are nested: Jain (veg **and** Jain-friendly) ⊆ veg ⊆ eggetarian (veg or egg) ⊆ nonveg. Tightening is allowed; attempted relaxation, contradictions and uncertainty mark constraints invalid. User and temporary allergens are unioned. Supported values are dairy, egg, gluten, peanut, shellfish, soy and tree_nut. Unknowns block automatic ordering even when dish metadata is empty. This checks dataset labels only, not real-world safety. City matching and open status are separate from dietary eligibility.
+
+Use integer rupees from a trusted catalogue map. A profile default is a warning threshold. Explicit order and unit limits are hard, inclusive caps. Pass the previous merge result to preserve caps, temporary diet and temporary allergens across turns. Explicit revisions can replace a cap or the temporary diet, never beyond the profile; allergens only accumulate. [Ordering context](src/domain/context.ts) persists only explicit temporary fields on the cart and derives effective limits from the current profile on each request. Above ₹2,000 requires an additional confirmation. No single budget check or eligible-dish result authorizes an order.
+
+Migration 0002 renames existing enum labels in place and inserts ACCEPTED. Canonical lifecycle: PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED; CANCELLED is separate and requires a cancellation timestamp. Explicit temporary diet and budget changes differ from omissions; inferred constraints can only tighten.
+
+## Commerce data flow
+
+```mermaid
+flowchart LR
+  HTTP[REST + session + Origin] --> Services[Domain services]
+  MCP[Future MCP adapter] -. authenticated user .-> Services
+  Services --> Context[User lock + saved profile + cart limits]
+  Context --> Safety[Eligibility, amounts, ETA]
+  Safety --> PG[(PostgreSQL)]
+  Services --> Progress[Order schedule + DB clock]
+  Progress --> PG
+```
+
+- [Routes](src/commerce.ts) choose the operation, not the identity or prices. Business refusals have [fixed codes and messages](src/domain/errors.ts); invalid shapes return 400, absent or foreign resources 404, state conflicts 409, safety refusals 422. Unexpected HTTP failures return a generic 503. The SDK registrar converts unexpected exceptions to INTERNAL_ERROR; logs allow only static context, selected exception types and operational codes. Protocol data for SDK capability/URL signals must itself be safe for clients.
+- [Search and menus](src/domain/search.ts) use the saved city for search and annotate cross-city menus. Inspect all 500 dish/restaurant pairs in that city before ranking. Name, cuisine, dish and minimum rating count the first query mismatch; after that a dish may contribute multiple safety reasons. Only eligible dishes enter ranking. Group distinct restaurants by first ranked dish **before** cutting the result pages. Optional closed listings are separate, never substitutes. Menus and search evaluate one unit, not a promise that adding it to an existing cart will work.
+- [ETA](src/domain/eta.ts): Haversine great-circle km (mean radius 6,371 km), times 1.3 for road distance. Travel minutes = ceiling(road km × 60 / 25); add integer prep minutes. One restaurant prepares lines and quantities in parallel, so the cart uses the slowest prep. Same function and saved coordinates everywhere. Static catalogue availability is `is_open`, not an inference from prose, name, hours or time zone. No traffic or driver tracking.
+- [Cart](src/domain/cart.ts): one active cart per user, one restaurant by product choice. Build a proposed quantity map, check IDs, association, city, availability, eligibility and arithmetic, then replace lines within the transaction. Money is integer INR; totals fit positive PostgreSQL int4. No fees, taxes or discounts. Version increments on edits and closure. Failed edits roll back. Removing unsafe lines, abandoning a cart and independently tightening constraints remain possible even when remaining items cannot be ordered. Checkout always rejects blocked/empty carts.
+- **State scope:** saved profile is the floor. Search-only filters never persist. For multi-turn hard limits use the standalone restriction operation before attempting an edit; it can create an empty context and retains restrictions even if they make the cart ineligible. Inline constraints commit with successful item changes only. Omitted values persist; normal edits only tighten; explicit web revision changes named diet/caps and still unions allergens. Removing the last item or replacing all items preserves limits. Abandoning or purchasing ends this context, never the profile. No server can enforce an uncommunicated preference. Future Genie must distinguish extraction from user-authorized changes, clarify ambiguity and ensure default-budget approval.
+
+## Checkout and recovery
+
+```mermaid
+stateDiagram-v2
+  [*] --> Pending: preview
+  Pending --> Challenged: first placement above INR 2000
+  Pending --> Consumed: valid placement up to INR 2000
+  Challenged --> Consumed: same proof and challenge
+  Pending --> Invalid: edit, supersession or timeout
+  Challenged --> Invalid: edit, supersession or timeout
+  Consumed --> [*]: exactly one order
+```
+
+[Preview and placement](src/domain/checkout.ts) share locked cart assessment. A five-minute random UUID proof stores the shown user/cart/profile versions and IDs, explicit and effective limits, restaurant, sorted lines (including safety labels, prices and quantities), destination, totals, warnings, ETA, high-value requirement and expiry. The snapshot is insert-only in application code; challenge/revocation/consumption are separate fields. New previews revoke predecessors. Normalize to JSON values then compare with deep strict equality, not bytes of unordered JSONB keys. This trusts the database, not an unsigned client summary; it is not tamper protection against a database administrator.
+
+Only the owner can use a proof. Check database `clock_timestamp()` **after** lock waits, not transaction-start `now()`. Repeat the expiry predicate in the challenge/consumption write. An absent or wrong acknowledgement returns a committed challenge, never a partial order; supplying a guess on the first attempt cannot skip issuance. A valid placement inserts the order and immutable item snapshots, conditionally consumes the proof, then closes the cart. Any failure rolls back all four. The challenge belongs to that confirmation row and cannot extend its expiry or authorize another snapshot. It proves a second protocol step, **not** human consent. The later trusted UI must display the actual summary, wait for deliberate approval and request a second approval when challenged.
+
+An HTTP timeout is not a rollback. Retry placement with the same proof (and acknowledgement if challenged); CONFIRMATION_USED means inspect latest/history, **not** preview and buy again. Duplicate adds are additive; inspect the cart before retrying. A superseded preview cannot be restored. Cancelled orders never reopen carts or confirmations.
+
+## Durable simulator and retention
+
+[Orders](src/domain/orders.ts) store creation time, ETA minutes, and seconds per simulated minute (default 3; 60 is real time). Stage boundaries are 0%, 10%, 20%, 65%, 100% of that duration, respectively. The timeline contains reached stages; remaining minutes are simulated minutes rounded up. The stored status is a monotone floor refreshed on tracking/history, not a background clock. A fresh process reconstructs progress from those persisted values. Cancellation samples database time after locks, accepts only PLACED/ACCEPTED, and freezes the timeline at CANCELLED. That decision is serialized with competing requests. No polling worker or browser SSE.
+
+[Maintenance](src/db/maintenance.ts) selects at most 100 evaluation users with an evaluation token and no unexpired tokens. Accounts with carts (including purchased carts) wait seven days past last expiry. Under locked evaluation IDs it deletes order items → orders → confirmations → cart items → carts → evaluation users, with profile/token cascades, in one transaction. There is no ordinary-account history purge. Keeping the public endpoint usable requires provider rate controls, monitored cleanup capacity, retention approval and actual proxy testing before release. See [operations](README.md).
+
+## Outside this phase
+
+Only the existing authenticated diagnostic MCP tool is live. The eight commerce tools, Genie approval UI, model orchestration, live browser updates and public deployment are not implemented. The 40 sample intents are evaluation inputs, never branching rules.

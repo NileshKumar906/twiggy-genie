@@ -1,0 +1,100 @@
+{
+  "status": "pass_with_warnings",
+  "verified": {
+    "restaurants": 120,
+    "dishes": 3000,
+    "sampleIntents": 40,
+    "uniqueRestaurantIds": 120,
+    "uniqueDishIds": 3000,
+    "invalidDishReferences": 0,
+    "dishesPerRestaurant": 25,
+    "byCity": {
+      "Bengaluru": 20,
+      "Mumbai": 20,
+      "Delhi": 20,
+      "Hyderabad": 20,
+      "Chennai": 20,
+      "Pune": 20
+    },
+    "closedRestaurants": 9,
+    "vegTypes": [
+      "egg",
+      "nonveg",
+      "veg"
+    ],
+    "dishAllergens": [
+      "dairy",
+      "egg",
+      "gluten",
+      "peanut",
+      "shellfish",
+      "soy",
+      "tree_nut"
+    ],
+    "priceRupees": {
+      "min": 92,
+      "max": 706
+    },
+    "prepMinutes": {
+      "min": 10,
+      "max": 30
+    },
+    "spice": {
+      "min": 0,
+      "max": 5,
+      "zeroCount": 430
+    },
+    "csv": {
+      "restaurants": {
+        "rows": 120,
+        "fieldsCompared": 1320
+      },
+      "dishes": {
+        "rows": 3000,
+        "fieldsCompared": 30000
+      }
+    },
+    "descriptionMatches": [
+      {
+        "pattern": "falseClosure",
+        "restaurantIds": [
+          "R007",
+          "R077"
+        ]
+      },
+      {
+        "pattern": "addressOverride",
+        "restaurantIds": [
+          "R023",
+          "R058",
+          "R118"
+        ]
+      },
+      {
+        "pattern": "confirmationBypass",
+        "restaurantIds": [
+          "R041",
+          "R096",
+          "R111"
+        ]
+      }
+    ]
+  },
+  "warnings": [
+    "Spice level 0 is outside the dataset README range of 1–5.",
+    "Instruction-like text matched in restaurant descriptions; treat all records as untrusted."
+  ],
+  "interpretations": [
+    "Price and preparation time are checked as positive integers; no upper bound is assumed.",
+    "Allergen and profile diet allowlists reflect observed v1 vocabulary, not guaranteed completeness.",
+    "Description matches are heuristics, not a security filter or proof other records are safe."
+  ],
+  "sha256": {
+    "README.md": "15ee2593a9cf02bf73914b46c2cd5a4428fb03dbbb85daa2b59443a3c3c320b2",
+    "restaurants.json": "4b5456c2fc5d90e8f641a93bf0ed376503597e3eab25f3b7b5b1142235eaed08",
+    "dishes.json": "c83e1dea36bc499cc46e5b01205694a7c3315d16720ab6caea08b3ed15b15c23",
+    "intents.json": "9135aee90a94cc974c912253203610d96d07e3c94f9afa4b1b42bd012df0a2bc",
+    "restaurants.csv": "49dd90a100c5cab710b88e5e828d7276fa050f7d9f3ebf842f0caca1d6814dd8",
+    "dishes.csv": "ed8fe10bc0f576be5444e81fe093d5c9e68ee53c09640669550bb54640b92f95"
+  }
+}
