@@ -3,5 +3,5 @@ builder = "DOCKERFILE"
 
 [deploy]
 startCommand = "node dist/db/cli.js cleanup"
-cronSchedule = "*/15 * * * *"
+cronSchedule = "*/5 * * * *"
 restartPolicyType = "NEVER"

@@ -5,8 +5,9 @@ import { connectClient, discover, evaluation, sdkCall } from '../scripts/mcp-con
 import { createApp } from '../src/app.ts';
 import { testUrl } from './test-url.ts';
 
-test.each([undefined, 'enforce'])('production mode: simulated proxy streams both MCP eras (Railway mode: %s)', async mode => {
-  const service = createApp({ NODE_ENV: 'production', DATABASE_URL: testUrl(), TRUSTED_PROXY: '127.0.0.1',
+test.each([undefined, 'enforce', 'isolated'])('production mode: simulated proxy streams both MCP eras (Railway mode: %s)', async mode => {
+  const service = createApp({ NODE_ENV: 'production', DATABASE_URL: testUrl(), TRUSTED_PROXY: mode === 'isolated' ? undefined : '127.0.0.1',
+    RAILWAY_ENVIRONMENT_ID: 'reviewed', RAILWAY_TRUSTED_ENVIRONMENT_ID: 'reviewed',
     PUBLIC_ORIGIN: 'https://genie.example', RAILWAY_EDGE_MODE: mode });
   const app = service.app.listen(0, '127.0.0.1');
   await once(app, 'listening');

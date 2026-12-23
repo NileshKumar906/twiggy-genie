@@ -21,16 +21,18 @@ const failures = {
   RECONFIRMATION_REQUIRED: [409, 'Confirm this exact total again and return the challenge as acknowledgement.'],
   CANCELLATION_CLOSED: [409, 'Only PLACED or ACCEPTED orders can be cancelled.'],
   ALREADY_CANCELLED: [409, 'This order has already been cancelled.'],
-  INTERNAL_ERROR: [500, 'The operation failed. Please try again.'],
+  INTERNAL_ERROR: [500, 'Outcome uncertain. Inspect view_cart or track_order before acting. Never blindly repeat a mutation.'],
 } as const;
 
 export type Failure = keyof typeof failures;
 export class DomainError extends Error {
   readonly code: Failure;
   readonly status: number;
-  constructor(code: Failure) {
+  readonly order_id?: string;
+  constructor(code: Failure, orderId?: string) {
     const [status, message] = failures[code];
     super(message);
+    if (code === 'CONFIRMATION_USED' && orderId) this.order_id = orderId;
     this.code = code;
     this.status = status;
   }
@@ -38,5 +40,6 @@ export class DomainError extends Error {
 
 export function errorBody(error: unknown) {
   const code = error instanceof DomainError && Object.hasOwn(failures, error.code) ? error.code : 'INTERNAL_ERROR';
-  return { code, message: failures[code][1] };
+  return { code, message: failures[code][1],
+    ...(error instanceof DomainError && error.order_id ? { order_id: error.order_id } : {}) };
 }

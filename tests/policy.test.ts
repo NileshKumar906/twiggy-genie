@@ -6,6 +6,11 @@ import type { dishes, restaurants } from '../src/db/schema.ts';
 
 const menu: (typeof dishes.$inferSelect)[] = JSON.parse(readFileSync('data/dishes.json', 'utf8'));
 const catalogue: (typeof restaurants.$inferSelect)[] = JSON.parse(readFileSync('data/restaurants.json', 'utf8'));
+test('conservative allergen aliases never infer coverage for fish or sesame', () => {
+  expect(normalizeAllergens([' Almonds ', 'CASHEW','prawns','shrimp','Crab','wheat','lactose intolerance','milk protein','fish','sesame']))
+    .toEqual({allergens:['dairy','gluten','shellfish','tree_nut'],unsupportedAllergens:['fish','sesame']});
+});
+
 const base = { diet: 'veg', allergens: [], unsupportedAllergens: [], defaultBudget: 500 } as const;
 
 test('1,536,000 official dish, diet and allergen combinations against an independent oracle', () => {
@@ -30,6 +35,43 @@ test('1,536,000 official dish, diet and allergen combinations against an indepen
   }
   expect(checked).toBe(1536000);
 }, 20000);
+
+test('distinct signatures, monotone exclusions, diet and multi-quantity affordability', () => {
+  const signatures = new Map(menu.map(d => [JSON.stringify([d.veg_type,d.jain_friendly,[...d.allergens].sort()]),d]));
+  expect(signatures.size).toBe(25);
+  const labels = ['peanut','tree_nut','dairy','gluten','soy','egg','shellfish'] as const;
+  const levels = ['nonveg','eggetarian','veg','jain'] as const;
+  let cases=0;
+  for (const d of signatures.values()) {
+    const allowed:boolean[][]=[];
+    for (const [i,diet] of levels.entries()) {
+      const row:boolean[]=[];
+      for(let mask=0;mask<128;mask++){
+        const allergens=labels.filter((_,j)=>mask & (1<<j));
+        const eligible=evaluateDish(d,mergeConstraints({...base,diet,allergens})).eligible;
+        if(eligible){
+          if(i && !allowed[i-1]![mask]) throw Error('diet expanded eligibility');
+          for(let bits=mask;bits;bits&=bits-1){
+            if(!row[mask ^ (bits & -bits)])throw Error('allergen expanded eligibility');
+          }
+        }
+        row.push(eligible);cases++;
+      }
+      allowed.push(row);
+    }
+  }
+  expect(cases).toBe(12800);
+  for(const d of menu){
+    const prices=new Map([[d.id,d.price]]);
+    for(const quantity of [1,2,10]){
+      const total=d.price*quantity;
+      for(const cap of [total-1,total,total+1]){
+        const within=checkBudget([{dishId:d.id,quantity}],prices,mergeConstraints(base,{orderLimit:cap})).withinLimits;
+        if(within !== (cap>=total))throw Error('budget boundary mismatch');
+      }
+    }
+  }
+});
 
 test('multi-allergen aliases, ambiguous nuts and unsupported declarations fail closed', () => {
   const normalized = normalizeAllergens([' MILK ', 'eggs', 'nuts', 'groundnut', 'tree-nuts', 'soya', 'sesame']);

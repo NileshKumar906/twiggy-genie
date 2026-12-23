@@ -43,10 +43,24 @@ export async function seed(db: Db) {
   });
 }
 
+// Stop admitting batches at the wall-clock budget; a final in-progress transaction may finish.
+export async function cleanupRun(db: Db, maxBatches = 20, budgetMs = 45000) {
+  const deadline = performance.now() + Math.min(budgetMs, 45000);
+  let removed = 0, batches = 0;
+  while (batches < Math.min(maxBatches, 20) && performance.now() < deadline) {
+    const result = await cleanup(db);
+    batches++;
+    removed += result.removed ?? 0;
+    if (result.removed !== 100) break;
+  }
+  return { removed, batches };
+}
+
 // Explicit maintenance job, not an application timer. Only evaluation owners qualify.
 // Wait seven days after the last expiry if there is disposable commerce history.
 export async function cleanup(db: Db) {
   return db.transaction(async tx => {
+    await tx.execute(sql`SET LOCAL lock_timeout = '1500ms'`);
     const batch = await tx.execute<{ id: string }>(sql`
       SELECT u.id FROM users u WHERE u.kind = 'evaluation'
         AND EXISTS (SELECT FROM tokens WHERE user_id = u.id AND purpose = 'evaluation')

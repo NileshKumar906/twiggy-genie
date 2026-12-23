@@ -11,3 +11,21 @@ data/
 *.pem
 *.key
 *.dump
+
+# Private deployment material and copies of the restricted inputs outside data/.
+secrets/
+*.crt
+*.cer
+*.der
+*.csr
+*.p12
+*.pfx
+*.jks
+*.p8
+*.ppk
+*.zip
+dishes.csv
+dishes.json
+restaurants.csv
+restaurants.json
+intents.json

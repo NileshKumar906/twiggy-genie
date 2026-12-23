@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { orderStatus } from '../db/schema.ts';
-import { restrictions } from '../domain/context.ts';
+import { amount as quantity, restrictions } from '../domain/context.ts';
+import { meal } from '../domain/meals.ts';
 import { restaurantId } from '../domain/search.ts';
 
 export const empty = z.strictObject({});
 export const dishId = z.string().regex(/^D\d{4}$/);
-const quantity = z.int().min(1).max(2147483647);
 const rupees = quantity.describe('Integer Indian rupees (INR).');
 const spice = z.int().min(0).max(5);
 const rating = z.number().min(0).max(5);
@@ -15,23 +15,30 @@ const instant = z.iso.datetime();
 const term = z.string().trim().min(1).max(120);
 
 const limits = {
-  diet: restrictions.shape.diet.describe('Only tighten the current diet.'),
+  diet: restrictions.shape.diet.describe('Search intersects with saved and active restrictions. Edits only tighten unless explicitly revised.'),
   allergens: restrictions.shape.allergens.describe('Additional exclusions; unknown allergens block ordering.'),
   max_price: rupees.optional().describe('Inclusive unit price cap in INR.'),
   max_total: rupees.optional().describe('Inclusive whole-order cap in INR.'),
-  max_eta_minutes: quantity.optional(), max_spice: spice.optional(),
+  max_eta_minutes: quantity.optional(), min_spice: spice.optional(), max_spice: spice.optional(),
 };
 export const constraints = z.strictObject(limits);
+export const wireLimit = { diet: 'diet', orderLimit: 'max_total', itemLimit: 'max_price',
+  maxEta: 'max_eta_minutes', minSpice: 'min_spice', maxSpice: 'max_spice' } as const;
+export const revision = constraints.extend({
+  revise: z.boolean().optional().describe('True only with explicit authorization to revise named temporary restrictions.'),
+  reset: z.array(z.enum(wireLimit)).min(1).max(6).optional().describe('With revise=true only: remove named temporary caps or diet.'),
+});
 export function toLimits(args: z.infer<typeof constraints>) {
   return { diet: args.diet, allergens: args.allergens, itemLimit: args.max_price, orderLimit: args.max_total,
-    maxEta: args.max_eta_minutes, maxSpice: args.max_spice };
+    maxEta: args.max_eta_minutes, minSpice: args.min_spice, maxSpice: args.max_spice };
 }
 export const query = z.strictObject({
+  meal: meal.optional().describe('One or two slots for a new single-restaurant meal. Put dish_name inside slots, use quantity for repeats. Two slots require distinct base dishes. Default cheapest total.'),
   restaurant_id: restaurantId.optional(), restaurant_name: term.optional().describe('Exact name, case insensitive.'),
-  restaurant_contains: term.optional(), dish_name: term.optional().describe('Case-insensitive substring by default.'),
+  restaurant_contains: term.optional(), dish_name: term.optional().describe('All whole words, common food variants and plurals. exact_dish requires the literal full name.'),
   exact_dish: z.boolean().optional(), cuisine: term.optional(), min_rating: rating.optional(),
   include_closed: z.boolean().optional().describe('List otherwise matching closed restaurants separately.'),
-  sort: z.enum(['rating', 'price', 'eta']).optional(), limit: z.int().min(1).max(20).default(8), ...limits,
+  sort: z.enum(['recommended', 'rating', 'price', 'eta']).optional(), limit: z.int().min(1).max(20).default(8), ...limits,
 });
 export const menuInput = z.strictObject({ restaurant_id: restaurantId, eligible_only: z.boolean().default(false) });
 const line = { dish_id: dishId, restaurant_id: restaurantId.optional(), quantity };
@@ -52,15 +59,21 @@ const dish = z.strictObject({ dish_id: dishId, name: z.string(), price: rupees, 
   spice_level: spice, prep_minutes: minutes, eta_minutes: minutes, eligible: z.boolean(), reasons: strings, warnings: strings });
 const effective = constraints.extend({ diet: restrictions.shape.diet.unwrap(), allergens: strings,
   unsupported_allergens: strings, default_budget: rupees.nullable() });
+const item = z.strictObject({ dish_id: dishId, name: z.string().min(1).nullable(), quantity, unit_price: rupees, subtotal: rupees });
 export const results = z.strictObject({
-  restaurants: z.array(restaurant).max(20), matches: z.array(dish.extend({ restaurant_id: restaurantId })).max(20),
+  combinations: z.array(z.strictObject({ restaurant_id: restaurantId, items: z.array(item).max(2),
+    total: rupees, eta_minutes: minutes, rating })).max(5).optional(),
+  meal_status: z.enum(['FOUND','TOTAL_LIMIT','NO_ELIGIBLE_COMBINATION']).optional(),
+  restaurants: z.array(restaurant.extend({ supporting_dish_id: dishId })).max(20),
+  retained: strings, available_cuisines: strings, alternatives: z.array(dish.extend({ restaurant, differs: z.enum(['dish', 'restaurant', 'cuisine']) })).max(3),
+  matches: z.array(dish.extend({ restaurant_id: restaurantId })).max(20),
   unavailable: z.array(restaurant).max(20), total_matches: z.int().nonnegative(),
   excluded: z.record(z.string(), z.int().nonnegative()), effective, message: z.string(),
 });
 export const menu = z.strictObject({ restaurant, dishes: z.array(dish).max(25), effective });
 // A present name/address is nonempty. This also emits portable anyOf branches rather than a type array.
 const nullableText = z.string().min(1).nullable();
-const item = z.strictObject({ dish_id: dishId, name: nullableText, quantity, unit_price: rupees, subtotal: rupees });
+
 const items = z.array(item).max(25);
 export const cart = z.strictObject({ restaurant: restaurant.nullable(), items, empty: z.boolean(),
   cart_version: z.int().nonnegative(), subtotal: z.int().nonnegative(), total: z.int().nonnegative(),

@@ -4,6 +4,10 @@ export const supported = ['dairy', 'egg', 'gluten', 'peanut', 'shellfish', 'soy'
 type Allergen = typeof supported[number];
 
 const aliases = new Map<string, Allergen>([
+  ['cashew', 'tree_nut'], ['cashews', 'tree_nut'], ['almond', 'tree_nut'], ['almonds', 'tree_nut'],
+  ['shrimp', 'shellfish'], ['shrimps', 'shellfish'], ['crab', 'shellfish'], ['crabs', 'shellfish'],
+  ['prawn', 'shellfish'], ['prawns', 'shellfish'], ['wheat', 'gluten'],
+  ['lactose', 'dairy'], ['lactose intolerance', 'dairy'], ['milk protein', 'dairy'],
   ['milk', 'dairy'], ['milk products', 'dairy'], ['eggs', 'egg'], ['groundnut', 'peanut'],
   ['groundnuts', 'peanut'], ['peanuts', 'peanut'], ['soya', 'soy'], ['soybean', 'soy'],
   ['tree nut', 'tree_nut'], ['tree nuts', 'tree_nut'], ['shell fish', 'shellfish'],

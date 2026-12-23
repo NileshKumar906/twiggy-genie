@@ -42,13 +42,16 @@ export function placeOrder(db: Db, userId: string, input: unknown, secondsPerMin
   return db.transaction(async tx => {
     const state = await context(tx, userId);
     const owned = and(eq(confirmations.id, id), eq(confirmations.userId, userId));
-    const cart = await inspectCart(tx, state);
     const [proof] = await tx.select().from(confirmations).where(owned).for('update');
     if (!proof) throw new DomainError('NOT_FOUND');
-    if (proof.consumedAt) throw new DomainError('CONFIRMATION_USED');
+    if (proof.consumedAt) {
+      const [original] = await tx.select({ id: orders.id }).from(orders)
+        .where(and(eq(orders.userId, userId), eq(orders.confirmationId, id)));
+      throw new DomainError('CONFIRMATION_USED', original?.id);
+    }
     if (proof.revokedAt) throw new DomainError('CONFIRMATION_REVOKED');
     if (state.cart?.id !== proof.cartId) throw new DomainError('CHECKOUT_CHANGED');
-    const current = validate(cart, state);
+    const current = validate(await inspectCart(tx, state), state);
     if (proof.expiresAt <= await databaseTime(tx)) throw new DomainError('CONFIRMATION_EXPIRED');
     if (proof.total !== current.total || proof.profileVersion !== current.profileVersion
       || !isDeepStrictEqual(proof.snapshot, snapshot(current, proof.expiresAt))) throw new DomainError('CHECKOUT_CHANGED');

@@ -4,7 +4,7 @@ import { argon2id, hash, verify } from 'argon2';
 import { parseCookie } from 'cookie';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import express, { type RequestHandler } from 'express';
-import { rateLimit } from 'express-rate-limit';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { commerceRoutes } from '../commerce.ts';
 import { lockUser, revokePreviews } from '../domain/context.ts';
@@ -21,19 +21,21 @@ const hashOptions = { type: argon2id, memoryCost: 32768, timeCost: 3, parallelis
 // Verify an equally expensive hash even when there is no matching ordinary account.
 const dummy = hash(randomBytes(32), hashOptions);
 const limit = (count: number) => rateLimit({
+  keyGenerator: (req, res) => ipKeyGenerator(res.locals.edgeIp ?? req.ip ?? 'unknown'),
   windowMs: 60000, limit: count, standardHeaders: 'draft-8', legacyHeaders: false,
   message: { error: 'RATE_LIMITED' },
   validate: { xForwardedForHeader: false, forwardedHeader: false },
 });
 
-export function apiRoutes(db: Db, production: boolean, secondsPerMinute: number) {
+export function apiRoutes(db: Db, production: boolean, secondsPerMinute: number,
+  admitEvaluation: (run: (req: express.Request, res: express.Response) => Promise<void>) => RequestHandler) {
   const api = express.Router();
   const cookieName = production ? '__Host-twiggy' : 'twiggy';
   const cookie = { path: '/', httpOnly: true, sameSite: 'strict', secure: production } as const;
   const json = express.json({ limit: '8kb', inflate: false });
   api.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
-  api.post('/eval/token', limit(240), json, async (req, res) => {
+  api.post('/eval/token', limit(240), json, admitEvaluation(async (req, res) => {
     const input = evaluationInput.parse(req.body);
     const token = await db.transaction(async tx => {
       const [user] = await tx.insert(users).values({ kind: 'evaluation' }).returning({ id: users.id });
@@ -42,7 +44,7 @@ export function apiRoutes(db: Db, production: boolean, secondsPerMinute: number)
       return (await issue(tx, user.id, 'evaluation')).token;
     });
     res.json({ token });
-  });
+  }));
 
   // app.ts already validated any supplied Origin. Require it on all web mutations,
   // including login/signup (login CSRF). No credentialed cross-origin access.

@@ -4,6 +4,23 @@ import { address, dosa, shop } from './shop.ts';
 
 const { f, a, b } = shop();
 const search = (body: object) => a.call('/search', 'POST', body);
+test('profile invalidation allows incremental repair but not unsafe swaps; late failure rolls back', async () => {
+  for (const dishId of ['D0003','D0004','D0009']) await a.add({dishId});
+  await a.profile({allergens:['wheat','peanuts']});
+  await a.call('/cart/items/D0009', 'DELETE');
+  const swap = (dishId:string, status=200) => a.call('/cart/swap','POST',{...dosa,from:'D0003',dishId},status);
+  await swap('D0010',422);
+  const pool = f.db.$client;
+  await pool.query("ALTER TABLE cart_items ADD CONSTRAINT test_swap CHECK (dish_id <> 'D0005')");
+  try { await swap('D0005',503); }
+  finally { await pool.query('ALTER TABLE cart_items DROP CONSTRAINT test_swap'); }
+  expect((await a.call('/cart')).items.map((i:{dishId:string})=>i.dishId)).toEqual(['D0003','D0004']);
+  expect((await swap('D0005')).reasons).toContain('ALLERGEN_CONFLICT');
+  await a.preview(422);
+  await a.call('/cart/items/D0004','DELETE');
+  expect((await a.preview()).total).toBe(286);
+});
+
 const menu = (id: string) => a.call('/restaurants/' + id + '/menu');
 
 test('Haversine, city reference, same point, invalid coordinates and inclusive ETA threshold', async () => {
@@ -48,7 +65,7 @@ test('exact restaurant, authoritative cuisine, duplicates, ranking and observed 
   expect((await search({ restaurantId: 'R001', dishName: 'chicken' })).excluded.DIET_CONFLICT).toBeGreaterThan(0);
   expect((await search({ constraints: { allergens: ['sesame'] } })).excluded.UNSUPPORTED_ALLERGEN).toBe(500);
   expect((await search({ ...query, constraints: { allergens: ['gluten'] } })).excluded.ALLERGEN_CONFLICT).toBe(3);
-  expect((await a.call('/search', 'POST', { constraints: { diet: 'nonveg' } }, 422)).code).toBe('INVALID_CONSTRAINT');
+  expect(await search({ constraints: { diet: 'nonveg' } })).toMatchObject({ effective: { diet: 'veg' }, retained: ['diet'] });
   expect((await a.call('/cart')).constraints).toEqual({});
 });
 

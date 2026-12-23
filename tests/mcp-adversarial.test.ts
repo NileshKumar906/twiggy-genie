@@ -127,14 +127,16 @@ test('fresh evaluation users: ownership, edit/restriction invalidation, superses
   await a('place_order', expired, 'CONFIRMATION_EXPIRED');
   const valid = await preview();
   const { order_id } = await a('place_order', valid);
-  await a('place_order', valid, 'CONFIRMATION_USED');
+  expect((await a('place_order', valid, 'CONFIRMATION_USED')).order_id).toBe(order_id);
+  await b('place_order', valid, 'NOT_FOUND');
   for (const tool of ['track_order','cancel_order']) {
     expect(await b(tool, { order_id }, 'NOT_FOUND')).toEqual(await b(tool, { order_id: randomUUID() }, 'NOT_FOUND'));
   }
   expect((await a('track_order')).order_id).toBe(order_id);
   await a('cancel_order', { order_id });
   await a('cancel_order', { order_id }, 'ALREADY_CANCELLED');
-  await a('place_order', valid, 'CONFIRMATION_USED');
+  expect((await a('place_order', valid, 'CONFIRMATION_USED')).order_id).toBe(order_id);
+  await b('place_order', valid, 'NOT_FOUND');
 });
 
 async function expire(id: string) {
@@ -273,7 +275,7 @@ test('actual SQL failures are sanitized through every public registration', asyn
   try {
     for (const name of [...required, ...edits]) {
       expect(await call(name, { ...args[name] }, 'INTERNAL_ERROR')).toEqual({
-        code: 'INTERNAL_ERROR', message: 'The operation failed. Please try again.',
+        code: 'INTERNAL_ERROR', message: 'Outcome uncertain. Inspect view_cart or track_order before acting. Never blindly repeat a mutation.',
       });
     }
     expect(log.mock.calls).toHaveLength(13);
@@ -283,3 +285,37 @@ test('actual SQL failures are sanitized through every public registration', asyn
     await pool().query('ALTER TABLE hidden_profiles RENAME TO profiles; ALTER TABLE hidden_orders RENAME TO orders');
   }
 }, 20000);
+
+test('two credentials share revisions, profile safety and blocked-cart repairs without reviving proofs', async () => {
+  const signup = await f.api('/auth/signup', 'POST', { email: randomUUID() + '@example.org', password: randomUUID() });
+  const cookie = signup.headers.get('set-cookie')!.split(';')[0]!;
+  const profile = async (patch: object) => {
+    expect((await f.api('/profile', 'PUT', { ...address, ...patch }, cookie)).status).toBe(200);
+  };
+  await profile({ diet: 'nonveg' });
+  const connect = async () => shopper({}, 'Bearer ' + (await (await f.api('/mcp/tokens', 'POST', {}, cookie)).json()).token);
+  const a = await connect(), b = await connect();
+  await a('add_to_cart', { dish_id: 'D0002', quantity: 3 });
+  const before = await a('preview_order');
+  await Promise.all([
+    a('update_order_constraints', { max_total: 600, allergens: ['cashew'] }),
+    b('update_order_constraints', { max_price: 300, allergens: ['prawn'] }),
+  ]);
+  await b('place_order', proof(before.confirmation_id), 'CONFIRMATION_REVOKED');
+  await a('update_order_constraints', { max_total: 900 }, 'INVALID_CONSTRAINT');
+  await b('update_cart_item', { dish_id: 'D0002', quantity: 2 });
+  const revised = await b('preview_order');
+  await profile({ diet: 'veg', allergens: ['peanuts'] });
+  await a('place_order', proof(revised.confirmation_id), 'CONFIRMATION_REVOKED');
+  await b('update_order_constraints', { revise: true, diet: 'nonveg' }, 'INVALID_CONSTRAINT');
+  const blocked = await a('update_order_constraints', { revise: true, reset: ['max_price'], allergens: [] });
+  expect(blocked.effective).toMatchObject({ max_total: 600, diet: 'veg', allergens: ['peanut','shellfish','tree_nut'] });
+  expect(blocked.reasons).toContain('DIET_CONFLICT');
+  await b('swap_cart_item', { from_dish_id: 'D0002', dish_id: 'D0010', quantity: 1 }, 'ALLERGEN_CONFLICT');
+  expect(await a('view_cart')).toEqual(blocked);
+  await b('update_cart_item', { dish_id: 'D0002', quantity: 1 });
+  await a('preview_order', {}, 'DIET_CONFLICT');
+  await a('swap_cart_item', { from_dish_id: 'D0002', dish_id: 'D0005', quantity: 1 });
+  expect((await b('preview_order')).total).toBe(286);
+  await a('place_order', proof(revised.confirmation_id), 'CONFIRMATION_REVOKED');
+});

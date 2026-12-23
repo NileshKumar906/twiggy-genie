@@ -8,10 +8,10 @@ const environment = z.object({
   PORT: z.string().regex(/^\d+$/).default('3000').transform(Number).pipe(z.int().min(1).max(65535)),
   HOST: z.string().default('127.0.0.1').refine(host => isIP(host) === 4),
   PUBLIC_ORIGIN: z.string().url().optional(),
-  SIM_SECONDS_PER_MINUTE: z.string().regex(/^\d+$/).default('3').transform(Number).pipe(z.int().min(1).max(60)),
+  SIM_SECONDS_PER_MINUTE: z.string().regex(/^\d+$/).default('10').transform(Number).pipe(z.int().min(1).max(60)),
   PROBE_HOST: z.string().regex(/^[a-z0-9.-]+(?::\d{1,5})?$/).optional(),
   TRUSTED_PROXY: z.string().refine(value => value.split(',').every(ip => isIP(ip) !== 0 && !ip.includes('%'))).optional(),
-  RAILWAY_EDGE_MODE: z.enum(['observe', 'enforce']).optional(),
+  RAILWAY_EDGE_MODE: z.enum(['observe', 'enforce', 'isolated']).optional(),
 });
 
 // Messages may name variables but must never include their values.
@@ -56,8 +56,15 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   const { NODE_ENV, HOST, PORT, PUBLIC_ORIGIN, TRUSTED_PROXY, RAILWAY_EDGE_MODE: edge } = parsed.data;
   const production = NODE_ENV === 'production';
   if (env.RAILWAY_PROJECT_ID && (!production || !edge)) throw new ConfigError('Railway requires production and RAILWAY_EDGE_MODE');
+  // Railway has no stable proxy-peer identity. A reviewed environment is the trust boundary.
+  if (edge && env.RAILWAY_TCP_PROXY_DOMAIN) throw new ConfigError('Remove the public Railway TCP proxy');
+  if (env.RAILWAY_PROJECT_ID && edge === 'enforce') throw new ConfigError('Use observe or isolated on Railway');
+  if (edge === 'isolated' && (TRUSTED_PROXY || !env.RAILWAY_ENVIRONMENT_ID
+    || env.RAILWAY_ENVIRONMENT_ID !== env.RAILWAY_TRUSTED_ENVIRONMENT_ID)) {
+    throw new ConfigError('Review isolation and set RAILWAY_TRUSTED_ENVIRONMENT_ID; do not pin peers');
+  }
   const origin = PUBLIC_ORIGIN ? new URL(PUBLIC_ORIGIN) : undefined;
-  if (production && (origin?.protocol !== 'https:' || (!TRUSTED_PROXY && edge !== 'observe'))
+  if (production && (origin?.protocol !== 'https:' || (!TRUSTED_PROXY && edge !== 'observe' && edge !== 'isolated'))
     || !production && (HOST !== '127.0.0.1' || origin || TRUSTED_PROXY || edge)) {
     throw new ConfigError('Invalid deployment configuration: check NODE_ENV, HOST, PUBLIC_ORIGIN, TRUSTED_PROXY');
   }

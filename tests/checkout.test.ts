@@ -104,6 +104,8 @@ test.each([1999, 2000, 2001])('₹%i: authoritative price, exact challenge and i
       const fresh = await a.call('/orders', 'POST', retry, 409);
       expect(fresh.challenge).not.toEqual(challenge.challenge);
       result = await a.call('/orders', 'POST', { ...retry, acknowledgement: fresh.challenge }, 201);
+      expect(await a.call('/orders', 'POST', { ...retry, acknowledgement: fresh.challenge }, 409))
+        .toMatchObject({code:'CONFIRMATION_USED',order_id:result.orderId});
       expect((await db().query('SELECT reconfirmed_at FROM confirmations WHERE id=$1', [next.confirmation_id]))
         .rows[0].reconfirmed_at).toBeInstanceOf(Date);
     } else result = await a.place(p.confirmation_id);

@@ -32,6 +32,7 @@ const authority = 'genie.example';
 const headers = { host: authority, 'x-forwarded-host': authority, 'x-forwarded-proto': 'https', 'x-real-ip': '192.0.2.5' };
 async function edgeServer(mode: string, trusted?: string, url = testUrl()) {
   const env = { NODE_ENV: 'production', PUBLIC_ORIGIN: 'https://' + authority, DATABASE_URL: url,
+    RAILWAY_ENVIRONMENT_ID: 'reviewed', RAILWAY_TRUSTED_ENVIRONMENT_ID: 'reviewed',
     PROBE_HOST: 'healthcheck.railway.app', RAILWAY_EDGE_MODE: mode, TRUSTED_PROXY: trusted };
   const service = createApp(env);
   const server = service.app.listen(0, '127.0.0.1');
@@ -40,7 +41,7 @@ async function edgeServer(mode: string, trusted?: string, url = testUrl()) {
   if (!address || typeof address === 'string') throw new Error('Expected TCP');
   return {
     async close() { server.close(); await service.close(); },
-    send(path: string, extra: Record<string, string> = {}, method = 'GET') {
+    send(path: string, extra: Record<string, string | string[]> = {}, method = 'GET') {
       return new Promise<number | undefined>((resolve, reject) => {
         const req = request({ hostname: '127.0.0.1', port: address.port, method, path,
           headers: { ...headers, 'content-type': 'application/json', ...extra } }, res => {
@@ -107,6 +108,25 @@ test('private database roles: readiness gates seed, web orders, restricted clean
     await Promise.all([web.close(), edge.close(), job.$client.end(), owner.$client.end()]);
   }
 }, 30000);
+
+test('environment trust requires explicit opt-in, no public TCP, and strict singleton headers', async () => {
+  const env = { NODE_ENV:'production', PUBLIC_ORIGIN:'https://' + authority, RAILWAY_EDGE_MODE:'isolated',
+    RAILWAY_ENVIRONMENT_ID:'production-id', DATABASE_URL:testUrl() };
+  expect(() => readConfig(env)).toThrow();
+  expect(() => readConfig({...env, RAILWAY_TRUSTED_ENVIRONMENT_ID:'another'})).toThrow();
+  expect(() => readConfig({...env, RAILWAY_TRUSTED_ENVIRONMENT_ID:'production-id', RAILWAY_TCP_PROXY_DOMAIN:'proxy.example'})).toThrow();
+  const server = await edgeServer('isolated');
+  try {
+    expect(await server.send('/mcp')).toBe(401);
+    for (const key of ['x-real-ip', 'x-forwarded-host', 'x-forwarded-proto'] as const) {
+      expect(await server.send('/mcp', { [key]: [headers[key], headers[key]] })).toBe(403);
+    }
+    for (const [key,bad] of [['x-real-ip','bad'],['x-real-ip','192.0.2.1,192.0.2.2'],
+      ['x-forwarded-host','other'],['x-forwarded-proto','https,http'],['x-forwarded-proto','http']] as const) {
+      expect(await server.send('/mcp',{[key]:bad})).toBe(403);
+    }
+  } finally { await server.close(); }
+});
 
 test('strict edge requires a pinned peer, single https, host and real IP; spoofed chains cannot rotate rate limits', async () => {
   for (const proxy of [undefined, '*', '1', '127.0.0.1/8', '127.0.0.1,true']) {

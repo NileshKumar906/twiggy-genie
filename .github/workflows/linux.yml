@@ -1,0 +1,39 @@
+name: Linux backend verification
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan checked-out source before acquiring data
+        run: |
+          if [[ -n "$(git ls-files -ci --exclude-per-directory=.gitignore)" ]]; then
+            echo "::error::Tracked file violates repository exclusions"
+            exit 1
+          fi
+          docker run --rm -v "$PWD:/src:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /src --redact --no-banner
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22.24.0
+          package-manager-cache: false
+      - name: Locate PostgreSQL tools
+        run: |
+          echo "$(pg_config --bindir)" >> "$GITHUB_PATH"
+          test -x "$(pg_config --bindir)/initdb"
+      - run: npm ci --engine-strict
+      - run: npm run data:acquire
+      - run: npm run verify:data
+      - run: git diff --exit-code -- docs/dataset-integrity.json docs/official-sha256.json
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - run: npm run smoke:mcp
+      - run: npm test -- --tls
+      - run: npm audit
+      - name: Build and exercise the production image
+        run: bash scripts/container-smoke.sh

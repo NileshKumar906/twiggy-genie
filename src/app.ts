@@ -10,7 +10,7 @@ import { readConfig } from './config/env.ts';
 import { connect } from './db/client.ts';
 import { DomainError, errorBody } from './domain/errors.ts';
 import { logFailure } from './log.ts';
-import { buildServer } from './mcp/server.ts';
+import { buildServer, ToolWork } from './mcp/server.ts';
 
 export function createApp(env: NodeJS.ProcessEnv) {
   const { production, host, port, origin, proxy, databaseUrl, databaseCa, probe, secondsPerMinute, edge } = readConfig(env);
@@ -22,6 +22,7 @@ export function createApp(env: NodeJS.ProcessEnv) {
   app.use((req, res, next) => {
     const suffix = req.socket.localPort === 80 ? '' : ':' + req.socket.localPort;
     const authority = req.headers.host;
+    if (req.headersDistinct.host?.length !== 1) { res.sendStatus(403); return; }
     const isProbe = probe && authority === probe.host && req.method === 'GET'
       && ['/healthz', '/readyz'].includes(req.path) && req.headers.origin === undefined;
     if (isProbe) { next(); return; }
@@ -63,25 +64,50 @@ export function createApp(env: NodeJS.ProcessEnv) {
   });
   app.use((req, res, next) => {
     if (edge === 'observe') { res.status(503).json({ error: 'INGRESS_NOT_ENABLED' }); return; }
-    if (production && (!req.secure || req.headers['x-forwarded-proto'] !== 'https')) { res.status(403).json({ error: 'HTTPS_REQUIRED' }); return; }
-    if (edge === 'enforce') {
-      // req.secure above requires the socket peer to match the explicit proxy list.
+    if (production && ((!req.secure && edge !== 'isolated') || req.headers['x-forwarded-proto'] !== 'https')) { res.status(403).json({ error: 'HTTPS_REQUIRED' }); return; }
+    if (edge === 'enforce' || edge === 'isolated') {
+      // In isolated mode all environment peers are trusted for forwarding metadata ONLY.
+      // Neither the address nor the headers authenticate an account.
       const ip = req.get('X-Real-IP') ?? '';
-      if (req.get('X-Forwarded-Host') !== origin?.host || !isIP(ip) || ip.includes('%')) {
+      if (['x-real-ip','x-forwarded-proto','x-forwarded-host'].some(h => req.headersDistinct[h]?.length !== 1)
+        || req.get('X-Forwarded-Host') !== origin?.host || !isIP(ip) || ip.includes('%')) {
         res.status(403).json({ error: 'FORBIDDEN' }); return;
       }
       // Never derive rate-limit identity from a client-supplied chain.
-      req.headers['x-forwarded-for'] = ip;
+      res.locals.edgeIp = ip;
+      delete req.headers['x-forwarded-for'];
       delete req.headers.forwarded;
     }
     next();
   });
-  app.use('/api', apiRoutes(db, production, secondsPerMinute));
+  // Bound waiters ahead of the eight-connection pool; reserve headroom for existing sessions.
+  let active = 0, issuing = 0;
+  type Handler = (req: express.Request, res: express.Response) => Promise<void>;
+  const admit = (evaluation: boolean) => (run: Handler): express.RequestHandler => async (req, res) => {
+    if (res.destroyed) return;
+    if (active >= 64 || (evaluation && issuing >= 48)) {
+      res.set({ 'Retry-After': '2', 'Cache-Control': 'no-store' }).status(503).json({ error: 'BUSY' });
+      return;
+    }
+    active++;
+    if (evaluation) issuing++;
+    const release = () => {
+      active--;
+      if (evaluation) issuing--;
+    };
+    // Socket close does not cancel queued SQL. Hold until both handler and response are done.
+    try { await run(req, res); }
+    finally {
+      if (res.closed) release();
+      else res.once('close', release);
+    }
+  };
+  app.use('/api', apiRoutes(db, production, secondsPerMinute, admit(true)));
 
   const onerror = (error: Error) => logFailure('mcp', error);
   const mcp = createMcpHandler(ctx => buildServer(ctx, db, secondsPerMinute), { legacy: 'stateless', onerror });
   const handle = toNodeHandler(mcp, { maxRequestBodySize: 64 * 1024, onerror });
-  app.all('/mcp', async (req, res) => {
+  app.all('/mcp', admit(false)(async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const raw = /^Bearer +([\w-]{43})$/i.exec(req.headers.authorization ?? '')?.[1];
     const identity = await authenticate(db, raw, 'bearer');
@@ -91,10 +117,16 @@ export function createApp(env: NodeJS.ProcessEnv) {
       return;
     }
     // The official adapter forwards req.auth to the per-request factory.
-    await handle(Object.assign(req, { auth: {
-      token: raw, clientId: identity.userId, scopes: ['mcp'], extra: { identity },
-    } }), res);
-  });
+    if (res.destroyed) return;
+    const work = new ToolWork();
+    try {
+      await handle(Object.assign(req, { auth: {
+        token: raw, clientId: identity.userId, scopes: ['mcp'], extra: { identity, work },
+      } }), res);
+    } finally {
+      await work.finish();
+    }
+  }));
 
   app.use((_req, res) => { res.status(404).json({ error: 'NOT_FOUND' }); });
   const onError: ErrorRequestHandler = (error: unknown, req, res, _next) => {

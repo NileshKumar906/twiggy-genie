@@ -1,112 +1,153 @@
-# Phase 3 review inventory
+# Phase 3.1 · Local backend review
 
-Verified baseline: `main` at `97c5604` (also the local `origin/main` ref). Phase 3 is an uncommitted delta against that checkpoint. No schema, package, credential, environment or dataset change is needed. Review the 17 modified and seven new paths below. `git diff 97c5604` alone omits untracked files: also check `git status --short`. Before committing, review the staged diff and run `git diff --cached --check`. Suggested message: `feat: expose authenticated commerce tools over MCP and verify real-client ordering`.
+**Conditional pass.** Git began clean on main, HEAD and local origin/main at f4ed17e7f8109700d0d49cb62fa9b2891bc9812c. All refinements are a working-tree delta. No deployment, CI execution, official model score or Phase 4. Review with `git diff f4ed17e` and `git status --short -uall` (diff omits untracked files).
 
-## New in Phase 3
+## Reproduction
 
-- [docs/MCP.md](../docs/MCP.md)
-- [scripts/inspector.ts](../scripts/inspector.ts)
-- [scripts/mcp-contract.ts](../scripts/mcp-contract.ts)
-- [src/mcp/schemas.ts](../src/mcp/schemas.ts)
-- [tests/mcp-adversarial.test.ts](../tests/mcp-adversarial.test.ts)
-- [tests/mcp-proxy.test.ts](../tests/mcp-proxy.test.ts)
-- [tests/test-url.ts](../tests/test-url.ts)
+In a clean checkout with Node 22.17–22.x and PostgreSQL tools, follow [local gates](RAILWAY.md#local-release-gate), then `npm run benchmark` and [Inspector CLI setup](MCP.md#local-verification-and-official-inspector). Tests create and remove private SCRAM clusters. Do not point them at a real deployment. Baseline used an ignored prototype of the [SDK benchmark](../scripts/benchmark.ts) before code edits. To compare later, run this benchmark script against an isolated copy of the desired revision via the same benchmark launcher, not against production. Use the same host and inspect run-to-run variation.
 
-## Modified in Phase 3
+- Before: clean migrations, typecheck, build, 121 tests / 16 files, 3 SDK smoke checks, dataset verification and zero npm advisories.
+- After: typecheck, build, 143 tests / 18 files on both Windows Node 22.17.0 and 22.24.0. Three smoke checks; clean runtime-only install; official Inspector CLI strict discovery and all eight calls in modern and legacy modes, no diagnostics. PostgreSQL verified-TLS success, untrusted CA and wrong hostname rejection, compiled migrate/seed/cleanup passed. Six pinned files unchanged; 120 restaurants, 3,000 dishes, 9 closed, 430 zero-spice, 40 sample intents. Existing integrity warnings stand. Zero known npm advisories. No fresh browser Inspector test.
+- Linux workflow parsed and checked with actionlint 1.7.12. Gitleaks 8.30.1 found no leaks in a local snapshot of the 91 candidate files. The three image tags resolved for linux/amd64; container script syntax checked with Bash. GitHub Actions, Linux Docker, real ingress, provider durability, paid model comparisons and uptime remain unverified. No official full brief was located; the local dataset README and public SDK behavior are not a complete evaluator contract.
 
-- [AI_USAGE.md](../AI_USAGE.md)
-- [ARCHITECTURE.md](../ARCHITECTURE.md)
-- [README.md](../README.md)
-- [docs/CHECKPOINT.md](../docs/CHECKPOINT.md)
-- [scripts/test.ts](../scripts/test.ts)
-- [src/app.ts](../src/app.ts)
-- [src/commerce.ts](../src/commerce.ts)
-- [src/domain/cart.ts](../src/domain/cart.ts)
-- [src/domain/checkout.ts](../src/domain/checkout.ts)
-- [src/domain/context.ts](../src/domain/context.ts)
-- [src/domain/errors.ts](../src/domain/errors.ts)
-- [src/domain/search.ts](../src/domain/search.ts)
-- [src/mcp/safely.ts](../src/mcp/safely.ts)
-- [src/mcp/server.ts](../src/mcp/server.ts)
-- [tests/fixture.ts](../tests/fixture.ts)
-- [tests/http.test.ts](../tests/http.test.ts)
-- [tests/mcp-client.test.ts](../tests/mcp-client.test.ts)
+## Audit decisions
 
-## Historical Phase 2 review inventory
+| Finding | Independent evidence and decision |
+|---|---|
+| F01 | Railway support rules out permanent peer pins; opt in to a reviewed, isolated environment only. See [trust boundary](RAILWAY.md#dashboard-walkthrough). No trust-all proxy setting. |
+| F02 | A broader nonveg read failed for a vegetarian; a raised temporary total failed via MCP. Search now intersects and reports retained fields. Tightening remains default; explicit revision/reset changes only named fields, never saved safety or accumulated allergens. |
+| F03–05 | Misses and concentration reproduced. Word families, eligibility-first recommendations, visible supporting dish IDs, one-facet alternatives and bounded meals use no model calls. Price, ETA and rating remain explicit sorts. |
+| F06 | See timing below. Keep cancellation policy; change the default for future orders only. |
+| F07 | Cashew was unsupported. Conservative exclusions cover validated vocabulary, never arbitrary terms. No real-world allergy guarantee. |
+| F08 | Original structured internal error literally asked for a retry. Reconcile with cart or receipt state first. No generic idempotency scheme: additive edits still require reconciliation, not blind retry. |
+| F09 | One source at 240/minute = 14,400/hour vs 400 removals/hour. New ceiling 24,000/hour (20 × 100 every five minutes, time bounded). Tested 2,101 expired fixtures: zero-budget run did nothing, then 2,000 + 101. Active credentials, ordinary owners and retention rules remain guarded. Not a guarantee against distributed abuse. |
+| F10 | No Linux CI in baseline. Added [workflow](../.github/workflows/linux.yml); run pending. |
+| F11 | Both null budget and missing allergens produced HTTP 400. No authoritative evidence to change those inputs. All sample profiles supply allergens; omitted budget supported. Unchanged strict fields and exact single-key token success. |
+| F12 | A reduction from three units at ₹343 each to quantity two failed after a ₹300 cap. Reduction now succeeds without authorizing checkout. Removal already worked. Profile invalidation, blocked and successful swaps, injected late constraint failure and rollback tested. |
+| F13 | Measured queueing, not demonstrated pool collapse. Retained eight DB connections and existing per-IP rates. Under a deliberate DB lock, 48 token issuances completed after release, eight excess got 503 with Retry-After, subsequent access recovered. No distributed throttling claim. |
+| F14 | Existing probes were functional. Revoking DB connections in an isolated fixture produced health 200 / readiness 503; after restoration readiness and the pre-outage token recovered without restarting Node. |
+| F15 | Old 97c5604 inventory was stale. Replaced by this review. |
+| F16 | Owner replays only returned code/message. Now 409 / MCP error with original order_id; never a second placement. Twenty-four calls across two Node processes produced one order and 23 matching recoveries. Also covered high value, tracking and generic foreign not-found. |
+| F17 | Minimum spice missing. Added inclusive floor paired with ceiling, rejecting impossible intervals. |
 
-The following **64 paths** formed the original checkpoint, subsequently committed and pushed by the user. The Phase 2 classification used a byte comparison against the ignored pre-Stage-A archive.
+## Catalogue observations
 
-Review the diff and secret exclusions locally before staging only these paths. Never include private environment files, credentials, authentication values, backups, installed packages, builds or official input data. The example environment is intentionally blank for the database URL. The integrity report and hash pins are metadata only. The first two migrations and their snapshots remain byte-identical. Keep generated migration metadata and reviewed SQL together.
+Exactly 46 base names and 8 cuisines. Six city profiles, nonveg and no excluded allergens: 0/48 city-query cells returned a hit before, 29/48 after. Counts are eligible catalogue **rows**, not distinct recipes, independent user tasks or model success. The other cells lack a matching eligible offering. Direct literal matching remains strict.
 
-## Created (21)
+| Query | Baseline | Refined |
+|---|---:|---:|
+| biryanis | 0 | 325 |
+| dosas | 0 | 125 |
+| gulab jamuns | 0 | 65 |
+| idly | 0 | 59 |
+| chhole | 0 | 41 |
+| pao bhaji | 0 | 56 |
+| biryani chicken | 0 | 69 |
+| dessert (cuisine) | 0 | 300 |
 
-- [docs/CHECKPOINT.md](../docs/CHECKPOINT.md)
-- [docs/official-sha256.json](../docs/official-sha256.json)
-- [migrations/0002_canonical_status.sql](../migrations/0002_canonical_status.sql)
-- [migrations/0003_checkout_state.sql](../migrations/0003_checkout_state.sql)
-- [migrations/meta/0002_snapshot.json](../migrations/meta/0002_snapshot.json)
-- [migrations/meta/0003_snapshot.json](../migrations/meta/0003_snapshot.json)
-- [scripts/acquire.ts](../scripts/acquire.ts)
-- [src/commerce.ts](../src/commerce.ts)
-- [src/domain/cart.ts](../src/domain/cart.ts)
-- [src/domain/checkout.ts](../src/domain/checkout.ts)
-- [src/domain/context.ts](../src/domain/context.ts)
-- [src/domain/errors.ts](../src/domain/errors.ts)
-- [src/domain/eta.ts](../src/domain/eta.ts)
-- [src/domain/orders.ts](../src/domain/orders.ts)
-- [src/domain/search.ts](../src/domain/search.ts)
-- [tests/acquire.test.ts](../tests/acquire.test.ts)
-- [tests/checkout.test.ts](../tests/checkout.test.ts)
-- [tests/commerce.test.ts](../tests/commerce.test.ts)
-- [tests/concurrency.test.ts](../tests/concurrency.test.ts)
-- [tests/shop.ts](../tests/shop.ts)
-- [tests/upgrade.test.ts](../tests/upgrade.test.ts)
+Nine word-family probes including held-out spellings matched independent expected row sets across all 3,000 dishes. That does not establish precision for arbitrary natural language. In Bengaluru, vegetarian with ₹300 cart cap, top eight went from 2 to 5 restaurants and 6 to 8 distinct base names. No hard two-per-restaurant truncation. Unsupported exclusions still block alternatives. Sample IDs 5, 15 and 29 lack the requested biryani in the saved city; 6 lacks the literal restaurant; 20 and 34 lack that city's Desserts cuisine. These were tool-level feasibility checks, not successful completion of six prompts.
 
-## Modified (22)
+61 of 111 open restaurants have two different vegetarian bases at ≤₹500 before further exclusions. R001 can combine a ₹228 upma with ₹228 lemon rice; ₹455 fails; two upmas fit ₹456 as a single slot. No serving claims. [Meal contract](MCP.md#search-and-revisions).
 
+1,536,000 labelled oracle comparisons = 3,000 rows × 4 diets × 128 masks. **12,800 distinct safety cases** = 25 unique diet/Jain/allergen signatures × 512. Separately checked monotone subset edges and 27,000 quantity/cap boundaries. Unknown terms such as fish or sesame block checkout, including alongside supported aliases.
+
+## Timing and load
+
+2,775 open-restaurant dish ETAs from saved city centres: min/median/p95/max = 15/39/57/68 simulated minutes. Cancellation closes at 20%. At 3, 5, 8 and 10 seconds/minute, minimum/median real windows are respectively 9/23.4, 15/39, 24/62.4 and 30/78 seconds. Default 10 leaves time to read and respond; set explicitly in deployed environments. Median accepted state starts after 39 s and delivery after 390 s. Actual model latency was not measured. Existing stored schedules remain authoritative.
+
+Synthetic localhost SDK, one independent identity per concurrent user, mixed vegetarian/nonveg and alternating general/dosa queries. Fresh single-line orders each iteration. 100/104/128 samples **per operation** at 1/8/32 users. No workflow errors across 332 orders (1,660 measured calls) in either run. Times are p50 / p95 / p99 milliseconds, nearest rank. Bytes are median serialized SDK result (structured + text, not transport framing). Clients and server share Node; RSS includes both and excludes Postgres. Single runs, not capacity or significance claims.
+
+| Users | Operation | Baseline ms | Refined ms | Bytes before → after |
+|---:|---|---|---|---|
+|1|Search|20.9 / 25.4 / 27.6|17.8 / 22.8 / 24.7|5431 → 5657|
+|1|Menu|12.6 / 15.9 / 17.2|12.7 / 17.5 / 23.8|12813 → 12797|
+|1|Add|15.3 / 18.4 / 19.2|15.3 / 19.2 / 19.9|1171 → 1171|
+|1|Preview|14.2 / 18.7 / 22.7|14.2 / 19.2 / 24.3|1827 → 1827|
+|1|Place|16.7 / 20.1 / 25.2|16.3 / 20.1 / 23.5|849 → 843|
+|8|Search|101.6 / 123.1 / 124.9|69.8 / 86.6 / 91.9|7035 → 6409|
+|8|Menu|72.4 / 112.8 / 115.5|60.8 / 76.8 / 83.9|12717 → 13337|
+|8|Add|80 / 95.1 / 97.6|75.2 / 107.6 / 116|1171 → 1177|
+|8|Preview|63.6 / 79.7 / 93.3|70.6 / 104.7 / 116.2|1827 → 1833|
+|8|Place|76.3 / 169.5 / 174.6|83.8 / 102.5 / 106.1|849 → 843|
+|32|Search|367.5 / 494.9 / 511.3|348.9 / 447.3 / 492.8|5437 → 5663|
+|32|Menu|336.5 / 440.8 / 467.3|271.1 / 375.4 / 482|12717 → 12797|
+|32|Add|246.1 / 272.7 / 279.2|264 / 310 / 316.7|1171 → 1177|
+|32|Preview|244.5 / 263.5 / 267.2|273.1 / 320.1 / 344.1|1827 → 1833|
+|32|Place|249.1 / 280.2 / 392.9|300.3 / 413.3 / 452.3|849 → 843|
+
+Peak pool sizes 1/8/8, sampled waiters 0/0/24 for both runs. Peak RSS MiB before 221/237/241; after 216/215/268. Baseline city join EXPLAIN ANALYZE: 500 rows, 0.499 ms, indexed city and restaurant lookups. No speculative index. Grouping menus avoids repeating restaurant fields 25 times. Intermediate ungrouped refined search p95 27/119.3/536.6 ms. At 32 clients, checkout p95 **rose** in the grouped run; the ungrouped refined run was 283.2 ms. Different recommended items and synchronized queueing confound attribution. Repeat on target Linux hardware with fixed IDs before tuning pool or claiming general speedup. Retain transactional locks.
+
+A second refined run also completed all 332 workflows with zero errors. Search p95 (1/8/32 users) was 24.8/103.7/376.1 ms, placement p95 19.1/103.2/370.0 ms. At 32 users, menu/add/preview p95 were 370.2/312.5/305.4 ms, peak RSS 267 MiB, eight connections and 24 waiters. The checkout tail remained higher than baseline. Treat it as an open performance risk, not a correctness failure.
+
+## Focused pre-commit verification
+
+- Integration: [Real cart tests](../tests/refinement.test.ts): all five returned pairs under each of four sorts were added as **new selections** and checked against eligible menus, cart and preview. Repeated quantities, stricter persisted caps, known/unsupported exclusions, exact names, inclusive price/ETA/total boundaries, 32-bit overflow, high-value confirmation and a price change before add are covered. Meal quantities now advertise the same integer bounds as cart lines. No evidence of an incompatible returned meal in these cases; this is not an exhaustive enumeration of arbitrary profiles.
+- Admission: [Disconnect reproductions](../tests/operations.test.ts): with the first request blocked on a real PostgreSQL lock, a client abort previously let both the 49th issuance and 65th MCP request queue. Waiting for the HTTP adapter alone still failed for MCP. Admission now holds through response close **and** handler completion, including the SDK's outstanding tool work. Overflow returned 503 with Retry-After: 2; connected requests completed after unlock. The 48/64 limits and eight-connection pool did not change. This bounds in-process work, not distributed traffic or cancellation of committed writes.
+- Exact restaurant and dish names remained literal. A cuisine normalizing to empty text was incorrectly marked as a restaurant change; alternatives now retain the original mismatch facet. [Two independent credentials](../tests/mcp-adversarial.test.ts) exercised concurrent tightening, named reset, a saved profile change, invalid swap rollback, incremental repair, and refusal of superseded proofs. No checkout bypass observed. Explicit revision remains last-writer-wins for the named temporary fields, not optimistic version control.
+- All original 39 paths retained. Two additional changes harden [Git](../.gitignore) and [Docker](../.dockerignore) exclusions after simulated certificate/archive paths escaped the old Git rules and whole source subtrees were allowed into builds. CI checks for tracked ignored files before acquiring inputs. The smoke test checks that the runtime starts with an empty data directory and bounds probe inactivity. No schema migration, credential or catalogue payload belongs to this checkpoint.
+
+### Fixed-dish checkout comparison
+
+Run `npm run benchmark -- --fixed` using the same [launcher](../scripts/test.ts) and [benchmark](../scripts/benchmark.ts) on each revision (copy those two files into a separate baseline checkout; use the same verified inputs and dependency lock). This mode skips unrelated probes. Each run starts a fresh isolated PostgreSQL cluster, 32 independent SDK clients, alternating broad/dosa searches, menu, add, preview and place, ten loops per client. Every receipt must be one D0001 from R001 for INR 343. Windows, Node 22.17.0, sequential ABBA order; the baseline source was extracted with `git archive f4ed17e`. This measures mixed workload latency, not just SQL execution.
+
+| Run | Placements | Place p50 / p95 / p99 ms | Preview p95 ms |
+|---|---:|---:|---:|
+| Baseline A1 | 320 | 344.8 / 535.9 / 583.5 | 504.5 |
+| Refined B1 | 320 | 361.1 / 470.3 / 514.9 | 411.9 |
+| Refined B2 | 320 | 340.1 / 430.5 / 457.1 | 398.9 |
+| Baseline A2 | 320 | 322.4 / 407.7 / 441.2 | 450.1 |
+| Baseline A3 | 320 | 330.9 / 411.4 / 451.0 | 386.8 |
+| Final B3 | 320 | 331.6 / 414.3 / 442.1 | 373.9 |
+| Final B4 | 320 | 319.2 / 426.9 / 468.6 | 386.7 |
+| Baseline A4 | 320 | 293.4 / 372.4 / 416.8 | 363.2 |
+
+Two ABBA blocks; the first preceded the final alternative-label and quantity-schema adjustments. Across 2,560 workflows: zero errors, peak eight connections and 24 waiters in each run. The first block was mixed. The final paired p95 differences were +2.9 ms (+0.7%) and +54.5 ms (+14.6%). Three of four pairs were slower. Treat the checkout tail as an open risk: the original +47.5% jump was not consistently reproduced, but these noisy local measurements cannot rule out a smaller regression. The new receipt lookup is on the consumed-proof path, not fresh placements. Keep all locks and validation. Repeat paired trials on comparable Linux hardware before tuning or making deployment latency claims.
+
+## Review inventory (41 paths: 9 added, 32 modified)
+
+### Added
+
+- [.github/workflows/linux.yml](../.github/workflows/linux.yml)
+- [docs/EVALUATION.md](../docs/EVALUATION.md)
+- [scripts/benchmark.ts](../scripts/benchmark.ts)
+- [scripts/container-smoke.sh](../scripts/container-smoke.sh)
+- [scripts/test-peer.ts](../scripts/test-peer.ts)
+- [src/domain/meals.ts](../src/domain/meals.ts)
+- [src/domain/terms.ts](../src/domain/terms.ts)
+- [tests/operations.test.ts](../tests/operations.test.ts)
+- [tests/refinement.test.ts](../tests/refinement.test.ts)
+
+### Modified
+
+- [.dockerignore](../.dockerignore)
 - [.env.example](../.env.example)
+- [.gitignore](../.gitignore)
 - [AI_USAGE.md](../AI_USAGE.md)
 - [ARCHITECTURE.md](../ARCHITECTURE.md)
 - [README.md](../README.md)
-- [migrations/meta/_journal.json](../migrations/meta/_journal.json)
-- [package-lock.json](../package-lock.json)
+- [docs/CHECKPOINT.md](../docs/CHECKPOINT.md)
+- [docs/MCP.md](../docs/MCP.md)
+- [docs/RAILWAY.md](../docs/RAILWAY.md)
 - [package.json](../package.json)
+- [railway.cleanup.toml](../railway.cleanup.toml)
 - [scripts/test.ts](../scripts/test.ts)
-- [scripts/verify-data.ts](../scripts/verify-data.ts)
 - [src/app.ts](../src/app.ts)
 - [src/auth/routes.ts](../src/auth/routes.ts)
 - [src/config/env.ts](../src/config/env.ts)
-- [src/db/maintenance.ts](../src/db/maintenance.ts)
-- [src/db/schema.ts](../src/db/schema.ts)
-- [src/domain/policy.ts](../src/domain/policy.ts)
-- [src/log.ts](../src/log.ts)
-- [src/mcp/safely.ts](../src/mcp/safely.ts)
-- [src/mcp/server.ts](../src/mcp/server.ts)
-- [tests/database.test.ts](../tests/database.test.ts)
-- [tests/fixture.ts](../tests/fixture.ts)
-- [tests/policy.test.ts](../tests/policy.test.ts)
-- [tests/security.test.ts](../tests/security.test.ts)
-
-## Preserved unchanged (21)
-
-- [.gitattributes](../.gitattributes)
-- [.gitignore](../.gitignore)
-- [docs/dataset-integrity.json](../docs/dataset-integrity.json)
-- [migrations/0000_useful_prodigy.sql](../migrations/0000_useful_prodigy.sql)
-- [migrations/0001_commerce_snapshots.sql](../migrations/0001_commerce_snapshots.sql)
-- [migrations/meta/0000_snapshot.json](../migrations/meta/0000_snapshot.json)
-- [migrations/meta/0001_snapshot.json](../migrations/meta/0001_snapshot.json)
-- [scripts/dataset.ts](../scripts/dataset.ts)
-- [src/auth/tokens.ts](../src/auth/tokens.ts)
 - [src/db/cli.ts](../src/db/cli.ts)
-- [src/db/client.ts](../src/db/client.ts)
-- [src/domain/catalogue.ts](../src/domain/catalogue.ts)
-- [src/domain/profile.ts](../src/domain/profile.ts)
-- [src/server.ts](../src/server.ts)
-- [tests/auth.test.ts](../tests/auth.test.ts)
-- [tests/dataset.test.ts](../tests/dataset.test.ts)
+- [src/db/maintenance.ts](../src/db/maintenance.ts)
+- [src/domain/cart.ts](../src/domain/cart.ts)
+- [src/domain/checkout.ts](../src/domain/checkout.ts)
+- [src/domain/context.ts](../src/domain/context.ts)
+- [src/domain/errors.ts](../src/domain/errors.ts)
+- [src/domain/policy.ts](../src/domain/policy.ts)
+- [src/domain/search.ts](../src/domain/search.ts)
+- [src/mcp/schemas.ts](../src/mcp/schemas.ts)
+- [src/mcp/server.ts](../src/mcp/server.ts)
+- [tests/checkout.test.ts](../tests/checkout.test.ts)
+- [tests/commerce.test.ts](../tests/commerce.test.ts)
 - [tests/evaluation.test.ts](../tests/evaluation.test.ts)
-- [tests/http.test.ts](../tests/http.test.ts)
-- [tests/mcp-client.test.ts](../tests/mcp-client.test.ts)
-- [tsconfig.build.json](../tsconfig.build.json)
-- [tsconfig.json](../tsconfig.json)
+- [tests/mcp-adversarial.test.ts](../tests/mcp-adversarial.test.ts)
+- [tests/mcp-proxy.test.ts](../tests/mcp-proxy.test.ts)
+- [tests/policy.test.ts](../tests/policy.test.ts)
+- [tests/railway.test.ts](../tests/railway.test.ts)

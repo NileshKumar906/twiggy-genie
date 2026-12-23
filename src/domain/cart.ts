@@ -18,7 +18,8 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('remove'), dishId }),
   z.strictObject({ action: z.literal('clear') }),
   z.strictObject({ action: z.literal('restrict'), constraints: restrictions }),
-  z.strictObject({ action: z.literal('revise'), constraints: restrictions }),
+  z.strictObject({ action: z.literal('revise'), constraints: restrictions,
+    reset: z.array(z.enum(['diet', 'itemLimit', 'orderLimit', 'maxEta', 'minSpice', 'maxSpice'])).max(6).optional() }),
 ]);
 type Action = z.infer<typeof commands>['action'];
 
@@ -46,7 +47,7 @@ async function assess(tx: Tx, { profile, limits }: Context, restaurant: string |
     const quantity = lines.get(dish.id)!;
     return { dishId: dish.id, name: dish.name, quantity, unitPrice: dish.price, subtotal: quantity * dish.price,
       veg_type: dish.veg_type, jain_friendly: dish.jain_friendly, allergens: dish.allergens,
-      spice_level: dish.spice_level, prep_minutes: dish.prep_minutes, etaMinutes: info.etaMinutes };
+      reasons: info.reasons, spice_level: dish.spice_level, prep_minutes: dish.prep_minutes, etaMinutes: info.etaMinutes };
   });
   const budget = checkBudget(items, new Map(menu.map(d => [d.id, d.price])), rules);
   budget.reasons.forEach(reason => reasons.add(reason));
@@ -82,10 +83,19 @@ export function mutateCart(db: Db, userId: string, action: Action, input: unknow
     }
 
     const lines = await quantities(tx, state);
+    const repair = command.action === 'swap' || (command.action === 'set' && command.quantity < (lines.get(command.dishId) ?? 0));
+    const original = repair ? new Map(lines) : undefined;
+    const previous = state.limits;
     let restaurant = cart?.restaurantId ?? null;
     if ('constraints' in command && command.constraints) {
       const next = command.constraints;
-      // Only the dedicated web revision can replace named caps/diet. Even it cannot subtract allergens.
+      if (command.action === 'revise' && command.reset) {
+        state.limits = { ...state.limits };
+        for (const key of command.reset) {
+          if (next[key] !== undefined) throw new DomainError('INVALID_CONSTRAINT');
+          delete state.limits[key];
+        }
+      }
       state.limits = mergeLimits(profile, state.limits, next, command.action === 'revise' ? 'revise' : 'tighten');
     }
     if (command.action === 'remove') {
@@ -110,7 +120,19 @@ export function mutateCart(db: Db, userId: string, action: Action, input: unknow
     }
     const result = await assess(tx, state, restaurant, lines);
     // Save independent constraints even if they now block checkout. Never install an unsafe new item.
-    if ('quantity' in command && result.reasons[0]) throw new DomainError(result.reasons[0]);
+    if ('quantity' in command && result.reasons[0]) {
+      if (!original) throw new DomainError(result.reasons[0]);
+      const before = await assess(tx, { ...state, limits: previous }, cart?.restaurantId ?? null, original);
+      const worseLine = result.items.some(item => {
+        const old = before.items.find(line => line.dishId === item.dishId);
+        if (command.action === 'swap' && item.dishId === command.dishId) return item.reasons.length > 0;
+        return item.reasons.some(reason => !old?.reasons.includes(reason));
+      });
+      const worseBudget = result.reasons.includes('ORDER_LIMIT') && (result.total - (state.limits.orderLimit ?? Infinity)
+        > Math.max(0, before.total - (previous.orderLimit ?? Infinity)));
+      if (worseLine || worseBudget || result.reasons.some(reason => !before.reasons.includes(reason))
+        || result.reasons.includes('INVALID_CONSTRAINT')) throw new DomainError(result.reasons[0]);
+    }
     const values = { restaurantId: restaurant, constraints: state.limits, version: (cart?.version ?? 0) + 1 };
     const [saved] = cart ? await tx.update(carts).set(values).where(eq(carts.id, cart.id)).returning()
       : await tx.insert(carts).values({ ...values, userId }).returning();

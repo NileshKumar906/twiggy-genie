@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { digest } from '../src/auth/tokens.ts';
-import { cleanup } from '../src/db/maintenance.ts';
+import { cleanup, cleanupRun } from '../src/db/maintenance.ts';
 import { profiles, tokens, users } from '../src/db/schema.ts';
 import { evaluateDish, mergeConstraints } from '../src/domain/policy.ts';
 import { evalProfile, useServer } from './fixture.ts';
@@ -64,6 +64,16 @@ test('bad evaluation input, oversized body and invalid JSON fail safely', async 
   expect(res.status).toBe(400);
   expect(await res.json()).toEqual({ error: 'INVALID_REQUEST' });
 });
+
+test('scheduled cleanup drains a large fixture in bounded batches',async()=>{
+  await f.db.execute(sql`WITH fresh AS (
+    INSERT INTO users(kind) SELECT 'evaluation' FROM generate_series(1,2101) RETURNING id
+  ) INSERT INTO tokens(user_id,purpose,hash,created_at,expires_at)
+    SELECT id,'evaluation',gen_random_uuid()::text,now()-interval '2 days',now()-interval '1 day' FROM fresh`);
+  expect(await cleanupRun(f.db,20,0)).toEqual({removed:0,batches:0});
+  expect(await cleanupRun(f.db)).toEqual({removed:2000,batches:20});
+  expect(await cleanupRun(f.db)).toEqual({removed:101,batches:2});
+},60000);
 
 test('cleanup is bounded, removes dependent credentials, and preserves users with carts', async () => {
   const db = f.db;

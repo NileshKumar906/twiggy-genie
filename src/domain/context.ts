@@ -3,33 +3,39 @@ import { z } from 'zod';
 import type { Tx } from '../db/client.ts';
 import { carts, confirmations, profiles, users } from '../db/schema.ts';
 import { DomainError } from './errors.ts';
-import { diets, mergeConstraints, positiveInteger } from './policy.ts';
+import { diets, mergeConstraints } from './policy.ts';
 
 export type Profile = typeof profiles.$inferSelect;
-export const amount = z.number().refine(positiveInteger);
+export const amount = z.int().min(1).max(2147483647);
 export const restrictions = z.strictObject({
   diet: z.enum(diets).optional(),
   allergens: z.array(z.string().trim().min(1).max(80).regex(/^[^\x00-\x1f]+$/)).max(32).optional(),
   itemLimit: amount.optional(), orderLimit: amount.optional(),
-  maxEta: amount.optional(), maxSpice: z.int().min(0).max(5).optional(),
+  maxEta: amount.optional(), minSpice: z.int().min(0).max(5).optional(), maxSpice: z.int().min(0).max(5).optional(),
 });
 type Limits = z.infer<typeof restrictions>;
 
 // Keep temporary limits separate from the saved profile. Only a deliberate revision can loosen them.
-export function mergeLimits(profile: Profile, old: Limits, next: Limits, mode: 'tighten' | 'revise' = 'tighten'): Limits {
+export function mergeLimits(profile: Profile, old: Limits, next: Limits, mode: 'tighten' | 'revise' | 'search' = 'tighten'): Limits {
   const combined = { ...old };
   if (next.diet) {
     const proposed = diets.indexOf(next.diet);
-    if (proposed > diets.indexOf(profile.diet) || (mode === 'tighten' && old.diet && proposed > diets.indexOf(old.diet))) {
+    if (mode === 'search') {
+      combined.diet = diets[Math.min(proposed, diets.indexOf(profile.diet), diets.indexOf(old.diet ?? profile.diet))]!;
+    } else if (proposed > diets.indexOf(profile.diet) || (mode === 'tighten' && old.diet && proposed > diets.indexOf(old.diet))) {
+      throw new DomainError('INVALID_CONSTRAINT');
+    } else combined.diet = next.diet;
+  }
+  for (const key of ['itemLimit', 'orderLimit', 'maxEta', 'maxSpice', 'minSpice'] as const) {
+    if (next[key] === undefined) continue;
+    const prior = old[key];
+    if (mode !== 'revise' && prior !== undefined && (key === 'minSpice' ? next[key] < prior : next[key] > prior)) {
+      if (mode === 'search') continue;
       throw new DomainError('INVALID_CONSTRAINT');
     }
-    combined.diet = next.diet;
-  }
-  for (const key of ['itemLimit', 'orderLimit', 'maxEta', 'maxSpice'] as const) {
-    if (next[key] === undefined) continue;
-    if (mode === 'tighten' && old[key] !== undefined && next[key] > old[key]) throw new DomainError('INVALID_CONSTRAINT');
     combined[key] = next[key];
   }
+  if ((combined.minSpice ?? 0) > (combined.maxSpice ?? 5)) throw new DomainError('INVALID_CONSTRAINT');
   if (next.allergens) combined.allergens = [...new Set([...(old.allergens ?? []), ...next.allergens])].sort();
   // Two individually valid declarations can exceed the cumulative bound. Never truncate exclusions.
   const checked = restrictions.safeParse(combined);
@@ -40,7 +46,7 @@ export function mergeLimits(profile: Profile, old: Limits, next: Limits, mode: '
 export function effective(profile: Profile, limits: Limits) {
   const merged = mergeConstraints(profile, { allergens: limits.allergens ?? [],
     itemLimit: limits.itemLimit, orderLimit: limits.orderLimit }, limits.diet ? { diet: limits.diet } : {});
-  return { ...merged, maxEta: limits.maxEta, maxSpice: limits.maxSpice };
+  return { ...merged, maxEta: limits.maxEta, minSpice: limits.minSpice, maxSpice: limits.maxSpice };
 }
 
 export async function lockUser(tx: Tx, userId: string) {

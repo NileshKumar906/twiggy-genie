@@ -32,6 +32,10 @@ Codex wrote a deterministic public-client harness, isolated database checks, adv
 
 The tests cover known and synthetic injected descriptions, not every prompt injection. Programmed test approval is not evidence of human consent. No agent inference, official intent evaluation, hidden evaluator result, hosted client compatibility, external deployment or new Git commit/push is claimed.
 
+## Phase 3.1 refinement
+
+The user supplied an independent Claude audit, not execution evidence. Codex inspected f4ed17e, ran its 121-test baseline and reproduced failures with a temporary SDK harness before editing source. Codex implemented the [refinement](docs/CHECKPOINT.md), measured the same workload with isolated PostgreSQL, reviewed Railway support guidance and prepared Linux CI and a [model-neutral evaluation protocol](docs/EVALUATION.md). Checks included a database outage, two OS processes, authoritative order replay and a labelled-policy oracle. The focused verification reproduced premature admission release and a mislabeled alternative, added real recommendation-to-cart and two-client checks, hardened exclusions and compared fixed-dish checkout tails. No external model trials, hosted CI run, public Railway verification, human-consent proof or ranking claim. Catalogue labels are not health guarantees. Full competition brief not found in the repository.
+
 ## Railway preparation after Phase 3
 
 Codex checked the clean b7d1e71 checkout and official Railway documentation, verified the six original dataset hashes, and prepared the [release runbook](docs/RAILWAY.md), container and service settings, restricted job grants, verified private database TLS, probe-only edge observation and public verification harness. The harness reuses the SDK and official Inspector CLI for disposable simulated purchases. Local testing caught an overly strict certificate line-wrap comparison and a startup configuration error regression; both were corrected. No paid resources, hosted endpoint, live forwarding-header results, Phase 4 work, automatic commit or push are implied.

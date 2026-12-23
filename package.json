@@ -17,6 +17,7 @@
     "start": "node --env-file-if-exists=.env dist/server.js",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types scripts/test.ts",
+    "benchmark": "npm test -- --benchmark",
     "test:unit": "vitest run tests/dataset.test.ts tests/policy.test.ts",
     "smoke:mcp": "npm test -- tests/mcp-client.test.ts",
     "verify:public": "node --experimental-strip-types scripts/verify-public.ts",

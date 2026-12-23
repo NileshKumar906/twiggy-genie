@@ -1,6 +1,6 @@
 import { readDatabaseConfig } from '../config/env.ts';
 import { connect } from './client.ts';
-import { cleanup, migrateDatabase, seed } from './maintenance.ts';
+import { cleanupRun, migrateDatabase, seed } from './maintenance.ts';
 
 async function main() {
   const config = readDatabaseConfig(process.env);
@@ -12,7 +12,7 @@ async function main() {
         console.log('Migrations applied');
         break;
       case 'seed': console.log(await seed(db)); break;
-      case 'cleanup': console.log(await cleanup(db)); break;
+      case 'cleanup': console.log(await cleanupRun(db)); break;
       default: throw new Error('Unknown command');
     }
   } finally {
