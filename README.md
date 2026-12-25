@@ -1,21 +1,19 @@
 # Twiggy Genie · Phase 3.1
 
-[Refinement measurements and limits](docs/CHECKPOINT.md) · [Model-neutral evaluation plan](docs/EVALUATION.md). Run `npm run benchmark` for the isolated SDK workload. The [Linux workflow](.github/workflows/linux.yml) still needs a hosted run.
+**Phase 3.1 backend accepted on 25 December 2026** for simulated commerce over public HTTPS. Railway serves the REST API and remote MCP server backed by PostgreSQL. The Genie agent and frontend are not implemented; there is no model score or availability guarantee.
 
-[Railway release runbook](docs/RAILWAY.md) · Local deployment preparation only. Verify private TLS and edge identity before enabling the API, then pass the public contract before submission.
-
-Remote MCP commerce server, REST API and transactional PostgreSQL engine. **Local verification only:** no public deployment, Genie agent, frontend or model-based score. [Architecture](ARCHITECTURE.md) · [AI use](AI_USAGE.md) · [Git review](docs/CHECKPOINT.md).
+[Production evidence and open release checks](docs/ACCEPTANCE.md) · [Railway runbook](docs/RAILWAY.md) · [Architecture](ARCHITECTURE.md) · [AI use](AI_USAGE.md) · [Phase 4 plan](docs/PHASE4.md)
 
 ## Evaluator quick start
 
-Use a running, migrated and seeded instance (local setup below). [Full tool contracts, Inspector setup and deployment checklist](docs/MCP.md).
+Production simulation: [https://web-production-e4e22d9d.up.railway.app](https://web-production-e4e22d9d.up.railway.app). Use the same origin for issuance and tools. Calls create real account and order records for simulated purchases; use synthetic profiles only. [Tool contracts and Inspector setup](docs/MCP.md).
 
 1. POST `/api/eval/token` with Content-Type application/json and `{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}`. Response: `{"token":"<opaque bearer>"}`. Keep it private. Each call creates a fresh isolated account.
-2. In Inspector or another MCP client select **Streamable HTTP**, URL `http://127.0.0.1:3000/mcp` locally (HTTPS on a host). Set `Authorization: Bearer <token>` for every request. Connect → Tools. Discovery lists eight required tools plus five cart-edit tools.
+2. In Inspector or another MCP client select **Streamable HTTP**, URL `https://web-production-e4e22d9d.up.railway.app/mcp` (local: `http://127.0.0.1:3000/mcp`). Set `Authorization: Bearer <token>` for every request. Connect → Tools. Discovery lists eight required tools plus five cart-edit tools.
 3. Call `search_restaurants` with `{"dish_name":"Mysore Masala Dosa","restaurant_id":"R001"}`, `get_menu` with `{"restaurant_id":"R001"}` and `add_to_cart` with `{"dish_id":"D0001","quantity":1}`. Then `view_cart` and `preview_order` with empty objects.
 4. Show the returned summary. **Wait for explicit approval** before `place_order` with `{"confirmation_id":"<preview UUID>"}`. Above ₹2,000, ask again and pass the challenge as `acknowledgement` on the same proof. Track with `track_order` (latest by default). Use `cancel_order` with `order_id` only if requested, before PREPARING.
 
-For an automated isolated simulation, run `npm.cmd run smoke:mcp` after setup. It never uses a persistent application database. Inspector Web also returned structured results for search and cart inspection; the final 13-tool list showed no schema portability warnings.
+For an automated isolated simulation, run `npm.cmd run smoke:mcp` after setup. It never uses a persistent application database. An earlier local Inspector Web check returned structured results for search and cart inspection; the final 13-tool list showed no schema portability warnings.
 
 ## Verify without a persistent database
 
@@ -81,7 +79,7 @@ Use JSON. Identity comes from validated server-side tokens, never request IDs. S
 
 | Method and route | Behavior |
 | --- | --- |
-| GET /healthz, GET /readyz | Liveness without DB; readiness queries core tables, returning 503 when unavailable. Not a catalogue count check. |
+| GET /healthz, GET /readyz | Liveness without DB; readiness checks core tables and, with an edge mode configured, requires 120 restaurants and 3,000 dishes. Failure returns 503. Not an integrity or authentication check. |
 | POST /api/auth/signup, /api/auth/login | `email` (trimmed, lowercased) and `password` (12–128 characters). Return id and email; set a 24-hour session. Duplicate signup 409, bad login 401. |
 | GET /api/auth/me, POST /api/auth/logout | Current identity; revoke this session and clear the cookie (204). Other sessions and external credentials remain independent. |
 | GET /api/profile, PUT /api/profile | Own profile only. Initially 404 for ordinary users. PUT is a full replacement; first write is version 1. See below. |
@@ -161,7 +159,7 @@ POST /api/orders
 {"confirmation_id":"<preview UUID>","acknowledgement":"<challenge UUID>"}
 ```
 
-Proofs expire after five minutes. ₹1,999 and ₹2,000 require no extra step; ₹2,001 does. The challenge enforces protocol sequencing, not actual human participation. Never auto-acknowledge for a user. After a lost placement response retry the **same** proof; a 409 `CONFIRMATION_USED` means check latest/history, never reorder automatically. After a lost additive edit response, read the cart first. Malformed bodies/IDs: 400; missing session: 401; wrong origin: 403; absent or foreign ID: 404. Example 409: `{"code":"CART_CONFLICT","message":"Use explicit cart replacement to change restaurants."}`. Dietary/allergen and explicit limit refusals are 422. Unexpected failures return 503, without SQL or credentials.
+Proofs expire after five minutes. ₹1,999 and ₹2,000 require no extra step; ₹2,001 does. The challenge enforces protocol sequencing, not actual human participation. Never auto-acknowledge for a user. After a lost placement response reconcile first and retry only the **same** authorized proof; a 409 `CONFIRMATION_USED` means track the returned `order_id`, never reorder automatically. After a lost additive edit response, read the cart first. Malformed bodies/IDs: 400; missing session: 401; wrong origin: 403; absent or foreign ID: 404. Example 409: `{"code":"CART_CONFLICT","message":"Check dish and restaurant IDs. To switch restaurants, ask before replacing the cart (add_to_cart with replace_cart=true or REST PUT /cart)."}`. Dietary/allergen and explicit limit refusals are 422. Unexpected failures return 503, without SQL or credentials.
 
 ### Delivery and simulation
 
@@ -169,15 +167,18 @@ Great-circle distance × 1.3, 25 km/h, travel rounded up to a minute, plus the s
 
 ## Operations and deployment boundary
 
-- Run `npm run db:generate` only after deliberate Drizzle schema changes. Review generated SQL, commit it with metadata, build, then run `db:migrate` once per deployment before starting workers. No automatic startup migrations. Seed separately; replays insert missing rows and verify every field transactionally, never overwrite conflicting rows. [Integrity report](docs/dataset-integrity.json) records six hashes and warnings; `verify:data` regenerates it, so review digest changes against trusted originals.
+- Run `npm run db:generate` only after deliberate Drizzle schema changes. Review generated SQL, commit it with metadata, build, then run `db:migrate` once per schema release before starting the new version. No automatic startup migrations. Seed separately; replays insert missing rows and verify every field transactionally, never overwrite conflicting rows. [Integrity report](docs/dataset-integrity.json) records six hashes and warnings; `verify:data` regenerates it, so review digest changes against trusted originals.
 - `npm run db:cleanup` processes at most 100 expired evaluation accounts per transaction. It requires an evaluation credential and no unexpired credentials. Accounts without carts qualify immediately; accounts with carts/orders qualify seven days after last expiry. It removes only their disposable graphs. Never run against an unreviewed target. Run the job every five minutes, at most 20 batches per run, with monitoring. No built-in timer. Ordinary users and orders are excluded.
 - Production traffic requires `NODE_ENV=production`, a valid `DATABASE_URL`, `PUBLIC_ORIGIN` (canonical HTTPS origin, no path/trailing slash) and either exact `TRUSTED_PROXY` IPs off Railway or a reviewed isolated Railway environment. `HOST` is IPv4, default 127.0.0.1; `PORT` defaults to 3000. Development/test allow only loopback, no trusted proxy. Nonlocal PostgreSQL URLs require `?sslmode=verify-full` with a trusted CA. Other URL options are intentionally rejected. On Railway, pin `DATABASE_CA` and explicitly select `RAILWAY_EDGE_MODE`. Observation serves health probes only. Never pin changing Railway peers; follow the environment trust checklist before activating isolated mode.
-- Terminate HTTPS at that proxy, restrict network access to the backend, preserve public Host, overwrite X-Forwarded-Proto and X-Forwarded-For, and redact authorization, cookies, bodies and URLs with credentials from infrastructure logs. When present X-Forwarded-Host must equal Host. Send a single https protocol value. For nonpublic probe authorities configure `PROBE_HOST` exactly (including port if sent); applies only to originless GET /healthz and /readyz. Check allowed and spoofed Host, forwarded headers, private-peer trust assumptions, health, readiness, Secure cookies and both MCP modes through the real provider. Production sessions require Secure and use the `__Host-` prefix. Rate limits per IP/minute per process: signup 10, login 20, MCP credential creation 30, evaluation 240. They reset on restart; use perimeter controls before scaling. PostgreSQL TLS was tested locally; public ingress and HTTPS remain unverified.
+- Railway isolated mode requires one valid X-Real-IP, one https X-Forwarded-Proto and one X-Forwarded-Host matching the canonical Host for application traffic. It discards X-Forwarded-For and Forwarded. Private peers can forge metadata; IP only keys rate limits. Off Railway, restrict access to the configured proxy peers and overwrite forwarding headers. Redact credentials, cookies, bodies and sensitive URLs from logs.
+- Production sessions use Secure and the `__Host-` prefix. Rate limits per IP/minute per process: signup 10, login 20, MCP credential creation 30, evaluation 240. They reset on restart. Check [browser behavior and operational limits](docs/ACCEPTANCE.md#release-checks-still-open) separately.
 - Runtime-only package: built `dist/` plus package manifests and `npm ci --omit=dev`. Migration runner also needs `migrations/`. The seed runner additionally needs the locally supplied JSON files, hash pins and report; do not publish the dataset. Use separate least-privilege production roles for migrations and runtime.
 
-**Production sequence:** privately acquire and verify v1 in a trusted build/job environment, run `npm ci` before invoking source commands, typecheck/test/build, back up the intended database, inspect the migration journal, run `npm run db:migrate` then `npm run db:seed` using dedicated job roles. Require 120 restaurants, 3,000 dishes, nine closed, 430 zero spice. Start the compiled service only after those checks. Keep migration, seed and maintenance credentials out of the web service. Test least-privilege grants for row locking, TLS and timeouts on the target. Monitor anonymous signup volume, cleanup backlog, resource limits and failures. Verify provider edge controls under legitimate evaluator bursts without adding an evaluator secret. No production provider has been validated.
+The [Railway runbook](docs/RAILWAY.md) separates first-time bootstrap from the current web and cleanup deployments. Do not rerun initialization for an ordinary web release.
 
 ## Evidence and dependencies
+
+**Phase 3.1:** [Local review and benchmarks](docs/CHECKPOINT.md) (143 tests; `npm run benchmark` for the isolated SDK workload), [Linux CI](.github/workflows/linux.yml) and image checks preceded [public acceptance](docs/ACCEPTANCE.md). The [model evaluation protocol](docs/EVALUATION.md) is a plan, not a result.
 
 **Phase 3, Windows/real PostgreSQL:** 115 tests in 15 files, both SDK contracts (modern 2026-07-28 and legacy 2025-11-25) and both Inspector 2.20.0 CLI flows passed. Strict Inspector discovery reported no diagnostics after a nullable-schema portability fix. Inspector Web showed 13 tools, required confirmation fields and successful structured cart output. Tests include a trusted-proxy simulation, SQL failures through all 13 tools, 24 concurrent MCP placements producing one purchase, both REST and MCP constraint overflow, plus the original REST concurrency suite. These are simulated transactions over actual HTTP and PostgreSQL, not a live ingress or agent score.
 
@@ -191,7 +192,7 @@ npm.cmd test -- tests/commerce.test.ts tests/checkout.test.ts tests/concurrency.
 npm.cmd test -- tests/acquire.test.ts tests/security.test.ts
 ```
 
-Historical Phase 1 verification: **51 tests across 8 files**, including 1,536,000 pure policy comparisons. Clean migration, two seeds (120 restaurants, 3,000 dishes, 9 closed, 430 zero spice), 24 diet/city pairs, concurrent profile updates, 100/1/0 cleanup batches, strict typecheck and build passed. A runtime-only install and source listener both issued tokens and served MCP. Both SDK modes (2026-07-28 and 2025-11-25) and Inspector CLI modes passed; raw 2025-06-18 initialization returned request-scoped SSE. Inspector web UI was verified in Phase 0 only. No competition evaluator, remote database or public reverse proxy was used.
+Historical Phase 1 verification: **51 tests across 8 files**, including 1,536,000 pure policy comparisons. Clean migration, two seeds (120 restaurants, 3,000 dishes, 9 closed, 430 zero spice), 24 diet/city pairs, concurrent profile updates, 100/1/0 cleanup batches, strict typecheck and build passed. A runtime-only install and source listener both issued tokens and served MCP. Both SDK modes (2026-07-28 and 2025-11-25) and Inspector CLI modes passed; raw 2025-06-18 initialization returned request-scoped SSE. There was no new Inspector Web check in Phase 1. No competition evaluator, remote database or public reverse proxy was used.
 
 [Exact pins](package.json) and [lockfile](package-lock.json): Drizzle ORM 0.45.4, Kit 0.31.11, pg 8.23.1, Argon2 0.45.3, cookie 2.0.2, express-rate-limit 8.7.6, Express 5.3.0, Zod 4.6.7, MCP server/client 2.6.0, Node adapter 2.1.3, Express adapter 2.0.3, TypeScript 7.1.2 and Vitest 5.1.2. The acquisition-only ZIP dependency is fflate 0.8.4. Project code is strict; `skipLibCheck` avoids unrelated optional Drizzle driver declarations. Kit's deprecated loader pulls vulnerable esbuild 0.18 by default; the scoped override uses Kit's own 0.25.12 version. Generation rechecked clean; npm audit found zero known vulnerabilities at verification.
 

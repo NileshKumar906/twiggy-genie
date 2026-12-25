@@ -1,0 +1,54 @@
+# Phase 3.1 production acceptance · 25 December 2026
+
+**Accepted for simulated backend integration.** The deployed commerce path worked through public HTTPS, including a real web restart. Phase 4 can start against this contract. This is not final release sign-off, proof of continuous availability, or acceptance of a model or human approval flow.
+
+- Reviewed backend: `fec288f4a53972c9c9a529d55de9b7ba6d580143`. Railway production environment: `749aed7f-d6a4-4fe6-8760-e5f26b15d0de`. Latest web deployment reported: `7921799d-8cad-4ebc-89fe-1a100ec557c8`.
+- [Public origin](https://web-production-e4e22d9d.up.railway.app) · [Streamable HTTP endpoint](https://web-production-e4e22d9d.up.railway.app/mcp) · [Effective dashboard settings](RAILWAY.md#production-settings).
+- Evidence: operator-supplied Railway status and log observations, PostgreSQL queries, network probes and December 25 harness output, checked against the linked source. Not a fresh live run or independent build attestation. Exact UTC run times and a deployment-to-commit trace were not supplied.
+- Earlier results for the reviewed backend: 143 automated tests, hosted [Linux verification](../.github/workflows/linux.yml) and [production image checks](../scripts/container-smoke.sh) passed. Both reported installation-time npm audits found zero vulnerabilities. These are historical results, not current audit or uptime claims. [Local measurements](CHECKPOINT.md) are separate.
+
+**Local closure checks (December 25).** The reviewed SHA matched HEAD and local origin/main. Local checks matched all six dataset pins, the four catalogue counts, the 13 tool names against registrations and contract lists, and the eight walkthrough inputs against their schemas. Gitleaks 8.30.1 reported no findings in four locally reachable commits or the contents of 93 proposed files. No data files under `data/` or ignored files were tracked. This is not a remote publication review.
+
+## What passed
+
+**Database.** Private, volume-backed PostgreSQL 18.7 was online. SSL enabled; TLS 1.3 connection established. OpenSSL verified the chain and `postgres.railway.internal` hostname. Database URLs were sealed; services received the verified public root CA. All [six SHA-256 pins](official-sha256.json) matched, migrations succeeded and counts were 120 restaurants (9 closed), 3,000 dishes (430 zero spice). Readiness checks the two totals, not the digests or subsets.
+
+The [grant transaction](../scripts/railway-grants.sql) committed. Connection limits: `twiggy_owner` 2 (login disabled after initialization), `twiggy_web` 18, `twiggy_cleanup` 2. None has superuser, database creation or role creation privileges. Maintenance returned `{ removed: 0, batches: 1 }`; later scheduled executions completed. This proves job execution, not production deletion.
+
+**Ingress.** In observation mode **15/15** passed: 7 initial, 2 after restart, 2 after redeployment and 4 independent runner probes. The local network reached sin1 over HTTP/1.1; GitHub-hosted Ubuntu reached iad1 over HTTP/2. The temporary verification branch was deleted locally and remotely, never merged. Cases included normal HTTPS, spoofed IPs, forged protocol/host, duplicate, mixed-case and comma-list headers. Accepted probes logged `https=true`, `host=true`, `singleIp=true`, `spoofSurvived=false`. The last flag tests a specific spoof marker, not every possible address.
+
+After switching to **isolated** mode, health and readiness returned 200, unauthenticated MCP returned 401 with a Bearer challenge, and three public spoof attempts returned 401. An invalid raw Host got Railway 404 “Application not found”, not an application 403. Private TCP requests from the existing Postgres container returned 403 for missing forwarding headers, malformed headers and duplicate IPs; plausible headers without a bearer reached 401 (4/4 expected).
+
+**Trust limit:** Railway does not cryptographically identify the ingress peer. Private peers can forge forwarding metadata. Keep the environment isolated and reviewed. The [application](../src/app.ts) uses the edge IP for rate limiting only, never authentication or authorization. Probe success is not proof of API access.
+
+**Live MCP.** System Node 22.17.0; official Inspector CLI 2.20.0 on separate Node 22.24.0. The operator ran this [verification command](../scripts/verify-public.ts) against the simulation:
+
+```powershell
+npm.cmd run verify:public -- https://web-production-e4e22d9d.up.railway.app --simulate --restart --inspector
+```
+
+| Stage | Evidence and scope |
+|---|---|
+| [HTTP contract](../scripts/deployment-contract.ts) | HTTPS health/readiness JSON (200, redirects rejected by these probes); missing and invalid bearer → 401 challenge; missing Origin on logout and foreign Origin on evaluation issuance → 403. Evaluation issuance → 200 JSON, no-store, sole key `token`, 43 base64url characters. |
+| [SDK](../scripts/mcp-contract.ts) | Modern 2026-07-28 and legacy 2025-11-25 discovered all 13 tools. Both ran search → menu → add → view → preview → place → track → cancel. Used proof rejected with `CONFIRMATION_USED`; foreign tracking returned `NOT_FOUND`. Replay assertion checks the code, not the recovered ID. |
+| Modern high-value case | Missing proof rejected. Six D0001 (₹2,058): challenge issued, wrong acknowledgement returned the same challenge, correct reply placed the order, then cancelled. Scripted approvals only. |
+| Restart and SSE | Dashboard logs confirmed VM restart, startup and successful healthcheck during the pause; readiness was 200 before resuming. Same bearer reconnected via modern SDK and retrieved the same cancelled order ID and total. Legacy 2025-06-18 initialize returned a parseable request-scoped SSE event without session ID before and after. No DB restart or restore was tested. |
+| [Inspector CLI](../scripts/inspector-client.ts) | After restart, both eras passed strict discovery with no diagnostics and all eight calls above using fresh evaluation identities. The five extra edits were discovered, not executed by this production harness. No hosted Inspector Web result. |
+
+## Release checks still open
+
+No demonstrated critical backend defect blocks Phase 4. **High** items gate the indicated release decision; **medium** items need operational evidence, not a runtime rewrite. A missing result is not a failed test.
+
+| Severity / status | Decision and evidence needed |
+|---|---|
+| High · partially verified | **External acceptance:** the independent runner tested ingress only, not authenticated MCP. Run the [authenticated simulation](RAILWAY.md#public-verification) with Inspector from a second network, after idle, and after an authorized isolated-mode redeployment. Record each separately, including spoof checks after restart/redeploy. Observation redeploy and authenticated restart are not interchangeable. |
+| High · not yet verified | **Availability through January:** confirm trial expiry, credits, limits, alerts, monitoring and recovery after exhausted retries. Inability to cover the required window blocks an availability commitment. [Operational checks](RAILWAY.md#cost-and-availability); no spending authorized. |
+| High · not yet verified | **Recovery:** verify successful backups, retention and access; rehearse an isolated restore, checking roles, counts, readiness and representative state before relying on recovery. Never overwrite live data. |
+| High · partially verified | **Publication and logs:** local checks do not clear remote history, CI logs/artifacts or provider logs. Before publication review all intended refs, secrets, data rights, deployment metadata and workflow outputs; inspect web, HTTP, DB and job logs for sensitive data. Stop and rotate any exposed credentials. Keep the repository private pending review and approval. |
+| High · not yet verified | **Ordinary browser release:** with a controlled ordinary login check `__Host-twiggy` (Secure, HttpOnly, SameSite=Strict, Path=/, no Domain), authenticated `/api/auth/me`, logout and rejection afterward. Record flags/status only. [Local proxy tests](../tests/security.test.ts) and public Origin checks are not browser evidence. |
+| Medium · partially verified | **Retention:** observe naturally eligible evaluation records before/after scheduled cleanup using aggregate counts, including the seven-day post-expiry delay for carts. Check active and ordinary owners remain, oldest eligible age and backlog trend. [Restricted-role deletion](../tests/railway.test.ts) and [batch tests](../tests/evaluation.test.ts) are local only. |
+| Medium · partially verified | **Ingress coverage:** verify no public TCP paths and review private peers, collaborators and builds. The four private cases did not establish individual missing/duplicate tests for every forwarding field. Check each IP, protocol and host omission/duplicate separately (403 or unreachable); plausible metadata alone must still yield 401 on MCP. |
+| Medium · partially verified | **Capacity:** check DB connection headroom, CPU, memory, volume growth, cron skips, 429/503 rates and checkout tail under representative load. Local concurrency tests do not size the host. |
+| Deferred · Phase 4 | **Streaming beyond initialize:** the harness reads a completed response; no evidence of progressive flush, cache behavior, idle survival or disconnect recovery for chat. Test those on the actual agent stream before release. Standalone indefinite SSE is not the current MCP contract. |
+
+For repeats retain UTC time, reviewed SHA, deployment ID, mode, network and sanitized outcomes only. See the [runbook](RAILWAY.md) and [Phase 4 plan](PHASE4.md).

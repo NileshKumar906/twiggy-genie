@@ -1,6 +1,8 @@
-# Phase 3.1 · Local backend review
+# Phase 3.1 · Backend checkpoint
 
-**Conditional pass.** Git began clean on main, HEAD and local origin/main at f4ed17e7f8109700d0d49cb62fa9b2891bc9812c. All refinements are a working-tree delta. No deployment, CI execution, official model score or Phase 4. Review with `git diff f4ed17e` and `git status --short -uall` (diff omits untracked files).
+**Closed for backend integration on 25 December 2026.** Reviewed commit `fec288f4a53972c9c9a529d55de9b7ba6d580143` matched local `main` and `origin/main` at the clean start of this documentation review. [Production acceptance](ACCEPTANCE.md) records hosted outcomes and open release checks. [Phase 4](PHASE4.md) is planned, not implemented.
+
+The rest of this checkpoint preserves the **historical local refinement** from `f4ed17e` to `fec288f`. Review with `git diff f4ed17e fec288f`. The results below were not rerun for documentation closure.
 
 ## Reproduction
 
@@ -8,7 +10,7 @@ In a clean checkout with Node 22.17–22.x and PostgreSQL tools, follow [local g
 
 - Before: clean migrations, typecheck, build, 121 tests / 16 files, 3 SDK smoke checks, dataset verification and zero npm advisories.
 - After: typecheck, build, 143 tests / 18 files on both Windows Node 22.17.0 and 22.24.0. Three smoke checks; clean runtime-only install; official Inspector CLI strict discovery and all eight calls in modern and legacy modes, no diagnostics. PostgreSQL verified-TLS success, untrusted CA and wrong hostname rejection, compiled migrate/seed/cleanup passed. Six pinned files unchanged; 120 restaurants, 3,000 dishes, 9 closed, 430 zero-spice, 40 sample intents. Existing integrity warnings stand. Zero known npm advisories. No fresh browser Inspector test.
-- Linux workflow parsed and checked with actionlint 1.7.12. Gitleaks 8.30.1 found no leaks in a local snapshot of the 91 candidate files. The three image tags resolved for linux/amd64; container script syntax checked with Bash. GitHub Actions, Linux Docker, real ingress, provider durability, paid model comparisons and uptime remain unverified. No official full brief was located; the local dataset README and public SDK behavior are not a complete evaluator contract.
+- Linux workflow parsed and checked with actionlint 1.7.12. Gitleaks 8.30.1 found no leaks in a local snapshot of the 91 candidate files. The three image tags resolved for linux/amd64; container script syntax checked with Bash. The later hosted workflow, image checks, public ingress and web restart are covered separately in the acceptance record. No paid model comparisons or sustained uptime measurements. No official full brief was located; the local dataset README and public SDK behavior are not a complete evaluator contract.
 
 ## Audit decisions
 
@@ -21,7 +23,7 @@ In a clean checkout with Node 22.17–22.x and PostgreSQL tools, follow [local g
 | F07 | Cashew was unsupported. Conservative exclusions cover validated vocabulary, never arbitrary terms. No real-world allergy guarantee. |
 | F08 | Original structured internal error literally asked for a retry. Reconcile with cart or receipt state first. No generic idempotency scheme: additive edits still require reconciliation, not blind retry. |
 | F09 | One source at 240/minute = 14,400/hour vs 400 removals/hour. New ceiling 24,000/hour (20 × 100 every five minutes, time bounded). Tested 2,101 expired fixtures: zero-budget run did nothing, then 2,000 + 101. Active credentials, ordinary owners and retention rules remain guarded. Not a guarantee against distributed abuse. |
-| F10 | No Linux CI in baseline. Added [workflow](../.github/workflows/linux.yml); run pending. |
+| F10 | No Linux CI in baseline. Added [workflow](../.github/workflows/linux.yml); hosted verification subsequently reported passed. |
 | F11 | Both null budget and missing allergens produced HTTP 400. No authoritative evidence to change those inputs. All sample profiles supply allergens; omitted budget supported. Unchanged strict fields and exact single-key token success. |
 | F12 | A reduction from three units at ₹343 each to quantity two failed after a ₹300 cap. Reduction now succeeds without authorizing checkout. Removal already worked. Profile invalidation, blocked and successful swaps, injected late constraint failure and rollback tested. |
 | F13 | Measured queueing, not demonstrated pool collapse. Retained eight DB connections and existing per-IP rates. Under a deliberate DB lock, 48 token issuances completed after release, eight excess got 503 with Retry-After, subsequent access recovered. No distributed throttling claim. |
@@ -103,7 +105,7 @@ Run `npm run benchmark -- --fixed` using the same [launcher](../scripts/test.ts)
 
 Two ABBA blocks; the first preceded the final alternative-label and quantity-schema adjustments. Across 2,560 workflows: zero errors, peak eight connections and 24 waiters in each run. The first block was mixed. The final paired p95 differences were +2.9 ms (+0.7%) and +54.5 ms (+14.6%). Three of four pairs were slower. Treat the checkout tail as an open risk: the original +47.5% jump was not consistently reproduced, but these noisy local measurements cannot rule out a smaller regression. The new receipt lookup is on the consumed-proof path, not fresh placements. Keep all locks and validation. Repeat paired trials on comparable Linux hardware before tuning or making deployment latency claims.
 
-## Review inventory (41 paths: 9 added, 32 modified)
+## Review inventory for f4ed17e → fec288f (41 paths: 9 added, 32 modified)
 
 ### Added
 

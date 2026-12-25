@@ -1,6 +1,6 @@
 # Twiggy commerce over MCP
 
-**Transport:** Streamable HTTP, `/mcp`. Send `Authorization: Bearer <token>` on every request. No cookie or persistent MCP session. Use a real SDK to negotiate versions, send metadata and read JSON or streamed events. This is not the deprecated standalone SSE transport. [Evaluator setup](../README.md#evaluator-quick-start) · [Wire schemas](../src/mcp/schemas.ts) · [Adapter](../src/mcp/server.ts) · [Transactions](../ARCHITECTURE.md).
+**Transport:** Streamable HTTP, [production simulation](https://web-production-e4e22d9d.up.railway.app/mcp) or local `/mcp`. Send `Authorization: Bearer <token>` on every request. No cookie or persistent MCP session. Use a real SDK to negotiate versions, send metadata and read JSON or streamed events. This is not the deprecated standalone SSE transport. [Evaluator setup](../README.md#evaluator-quick-start) · [Wire schemas](../src/mcp/schemas.ts) · [Adapter](../src/mcp/server.ts) · [Transactions](../ARCHITECTURE.md).
 
 ## Connect and order
 
@@ -74,7 +74,7 @@ Five additional tools, each returning Cart:
 
 A preview lasts five minutes. Cart/profile changes and superseding previews revoke pending confirmations. Prices, dietary labels, destination, availability and effective restrictions are revalidated. A changed snapshot cannot order. Never use an old proof for a different cart.
 
-- `code: PLACED` returns `status, order_id, items, total, eta_minutes, created_at, warnings, message`. If the response is lost, inspect track_order; retry only with the same proof. Never create a fresh order as automatic recovery.
+- `code: PLACED` returns `status, order_id, items, total, eta_minutes, created_at, warnings, message`. If the response is lost, inspect track_order; retry only with the same authorized proof and any required acknowledgement. On CONFIRMATION_USED, track the returned order_id rather than assuming latest is yours to reconcile. Never create a fresh order as automatic recovery.
 - Above ₹2,000 (not at ₹2,000), the first valid placement returns **a challenge, not a purchase**: `code: RECONFIRMATION_REQUIRED`, `confirmation_id, challenge, total, expires_at, message`. Display that exact total and obtain a second explicit approval. Then call place_order with `{"confirmation_id":"<same UUID>","acknowledgement":"<challenge UUID>"}`. Wrong acknowledgements return the challenge, never an order. A Boolean, client price or initial guess cannot bypass this step. The original expiration still applies. This protocol cannot attest that an external client actually asked a human.
 - After a lost add response **view_cart first**. An increment is not idempotent. Failed swaps leave the old item. A successful edit requires a new preview. A cancelled order cannot reopen a cart.
 
@@ -113,7 +113,7 @@ The launcher runs the compiled service with a private PostgreSQL cluster, seeds 
 
 ## Interoperability and usability review
 
-Local results for this revision: the official TypeScript SDK 2.6.0 completed both negotiated eras (2026-07-28 and 2025-11-25). Inspector CLI 2.20.0 passed strict discovery and all eight calls in both modes against the compiled runtime-only install. Web UI on the modern connection showed 13 tools; search and view_cart returned structured results. The UI originally flagged nullable string type arrays. Using nonempty strings or null produced explicit anyOf branches; repeat strict discovery emitted no diagnostics and the UI no longer displayed those warnings. References: [MCP tools specification](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), [official SDK examples](https://github.com/modelcontextprotocol/typescript-sdk/blob/main/examples/tools/README.md), [Inspector CLI](https://github.com/modelcontextprotocol/inspector/blob/main/clients/cli/README.md).
+Historical local checks: the official TypeScript SDK 2.6.0 completed both negotiated eras (2026-07-28 and 2025-11-25). Inspector CLI 2.20.0 passed strict discovery and all eight calls in both modes against the compiled runtime-only install. An earlier local Web UI check on the modern connection showed 13 tools; search and view_cart returned structured results. The UI originally flagged nullable string type arrays. Using nonempty strings or null produced explicit anyOf branches; repeat strict discovery emitted no diagnostics and the UI no longer displayed those warnings. References: [MCP tools specification](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), [official SDK examples](https://github.com/modelcontextprotocol/typescript-sdk/blob/main/examples/tools/README.md), [Inspector CLI](https://github.com/modelcontextprotocol/inspector/blob/main/clients/cli/README.md).
 
 | External assistant task | Observable cue and safe response |
 |---|---|
@@ -128,9 +128,9 @@ This reviews discoverability and deterministic behavior, not how often a particu
 
 ## Deployment checklist
 
-- [ ] Review the intended DB journal and backup. Migrate through 0003; Phase 3 adds no migration. Acquire v1 privately, verify all six hashes and seed once. Do not publish data. Confirm 120/3,000 counts and permissions for catalogue row locks.
-- [ ] Build with locked dependencies. Ship compiled output and production dependencies, not dev/Inspector packages. Provide secrets via the host. Remote DATABASE_URL requires sslmode=verify-full and appropriate CA trust. Budget eight pool connections per process plus maintenance headroom.
-- [ ] Set production, HOST, PORT and canonical HTTPS PUBLIC_ORIGIN. Review [Railway environment trust](RAILWAY.md#dashboard-walkthrough); use exact TRUSTED_PROXY peers only on fixed-proxy hosts. Probe access is not authentication.
-- [ ] Preserve Authorization, Accept, MCP-Protocol-Version, Mcp-Method, Mcp-Name and other MCP headers. Disable response buffering/caching for /mcp, allow streamed SSE and JSON, verify timeout/connection limits. Exercise SDK and Inspector against the actual TLS ingress, including invalid Host and token cases.
-- [ ] Protect logs, watch anonymous account growth, test evaluator bursts (240 token requests/IP/minute/process), provision bounded db:cleanup batches and alert on backlog. Confirm ordinary history retention. No CAPTCHA or shared evaluator secret.
-- [ ] Verify CSRF, Secure cookies, TLS and restart behavior on the real host before allowing public access. No public host, Cursor, Claude Desktop or agent evaluation has been verified here.
+Use the [production acceptance record](ACCEPTANCE.md) for passed checks and [remaining release work](ACCEPTANCE.md#release-checks-still-open) for open items. The [runbook](RAILWAY.md#public-verification) covers repeat verification. On each deployment:
+
+- Check the migration journal (through 0003 for this revision), backup, pinned dataset, restricted grants, runtime-only dependencies, TLS, canonical origin and environment isolation.
+- Preserve Authorization, Accept, Origin, MCP-Protocol-Version, Mcp-Method, Mcp-Name and content types through ingress. Test invalid credentials, both negotiated SDK eras, strict Inspector discovery and the eight-call flow. Discovery of five more edit tools does not exercise their mutations.
+- Distinguish the raw 2025-06-18 initialization probe from either SDK flow. It parses a data event **after reading the entire response**. Verify caching, buffering, timeouts and connection limits separately for longer streams.
+- Review logs, resource headroom, cleanup and ordinary browser behavior. Do not infer third-party assistant compatibility, human consent or model quality from CLI results. See [Genie integration](PHASE4.md).
