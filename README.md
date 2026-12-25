@@ -1,8 +1,24 @@
-# Twiggy Genie · Phase 3.1
+# Twiggy Genie · Phase 4B.1 (local)
 
-**Phase 3.1 backend accepted on 25 December 2026** for simulated commerce over public HTTPS. Railway serves the REST API and remote MCP server backed by PostgreSQL. The Genie agent and frontend are not implemented; there is no model score or availability guarantee.
+**The hosted service remains Phase 3.1**, accepted on 25 December 2026 for simulated commerce over public HTTPS. This checkout adds an opt-in conversational shopper, not a frontend or chat checkout. No live model score or availability guarantee.
 
-[Production evidence and open release checks](docs/ACCEPTANCE.md) · [Railway runbook](docs/RAILWAY.md) · [Architecture](ARCHITECTURE.md) · [AI use](AI_USAGE.md) · [Phase 4 plan](docs/PHASE4.md)
+[Production evidence and open release checks](docs/ACCEPTANCE.md) · [Railway runbook](docs/RAILWAY.md) · [Architecture](ARCHITECTURE.md) · [AI use](AI_USAGE.md) · [Genie walkthrough](docs/PHASE4.md)
+
+## Try Genie locally
+
+After the setup below, `npm.cmd run eval:genie` runs six **scripted** development probes through the real SDK, HTTP server and throwaway PostgreSQL. No API key or paid calls. Run `npm.cmd test -- tests/genie` for the controller, provider fixtures, authenticated web path and safety cases. [Evidence, smoke gate and held-outs](docs/GENIE-EVAL.md).
+
+For the 10-case rehearsal including multi-turn edits use `npm.cmd run eval:genie -- --diagnostic`. It is offline with respect to inference. Existing local databases need [migration 0004](migrations/0004_delegated_session.sql) before starting this version; build and run `npm.cmd run db:migrate` against the intended local database. The isolated launcher migrates automatically.
+
+The application route is disabled by default (503 GENIE_DISABLED). **Only after spending and data transfer approval**, configure `GENIE_MODEL=gpt-5.4-mini-2026-03-17` or `gpt-5.4-2026-03-05`, a dedicated `GENIE_OPENAI_API_KEY` and positive `GENIE_BUDGET_USD` (≤100) privately on the server. Ambient OPENAI_API_KEY does not enable Genie. Messages, recent context, relevant dietary preferences and a minimized catalogue/cart projection go to OpenAI. Do not enter secrets, medical records or delivery details. The local allowance resets on restart; it and provider alerts are not guaranteed billing caps. Do not enable publicly without durable spend and abuse controls.
+
+With a logged-in ordinary session, saved profile, matching Origin and JSON content type, POST **/api/genie**:
+
+1. `{"message":"Show Mysore Masala Dosa at Chaat Hub 1"}`. Render the plain-text `answer.message`, structured `answer.options` and current `cart`. Treat all strings as text, never HTML, Markdown or instructions.
+2. When the user chooses the first dish: `{"continuation":"<latest UUID>","message":"Add the first one."}`. A UI can also send a structured add/set/remove with the selected ID. No need to type IDs.
+3. Use the **new** continuation for “Actually, make it three.” (absolute), “Bhai, wahi ek aur add kar do.” (increment), “remove the first item”, or a new search. A cheaper vegetarian replacement is a suggestion until a separate “replace with the first”. Only explicit single-line commands or structured edits can change the cart. Review limits, warnings and blockers. No placement or cancellation here.
+
+Omit continuation to start fresh; persisted cart limits remain. A stale, cross-session or lost continuation returns 409; inspect the cart in a fresh conversation. Never replay a lost increment. A 200 response can contain a typed `answer.kind=error`; check the result, not just HTTP status. See [contract and recovery](docs/PHASE4.md).
 
 ## Evaluator quick start
 

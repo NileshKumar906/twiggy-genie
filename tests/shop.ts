@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, beforeEach, expect } from 'vitest';
 import { useServer } from './fixture.ts';
+import type { Provider } from '../src/genie/provider.ts';
+import type { Metrics } from '../src/genie/contracts.ts';
 
 export const address = { city: 'Bengaluru', address: '12 Test Road', lat: 12.9716, lng: 77.5946,
   allergens: [], diet: 'veg', defaultBudget: 500 };
 export const dosa = { restaurantId: 'R001', dishId: 'D0001', quantity: 1 };
 export const request = (confirmation_id: string) => ({ confirmation_id });
 
-export function shop() {
-  const f = useServer(true);
+export function shop(provider?: Provider, record?: (metrics: Metrics) => void) {
+  const f = useServer(true, provider, record);
   function buyer() {
     const user = {
       id: '', cookie: '',

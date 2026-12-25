@@ -27,9 +27,47 @@ export async function authenticate(db: Db, token: string | undefined, channel: '
   }).from(tokens).innerJoin(users, eq(tokens.userId, users.id)).where(and(
     eq(tokens.hash, digest(token)), isNull(tokens.revokedAt), gt(tokens.expiresAt, sql`now()`),
     inArray(tokens.purpose, channel === 'session' ? ['session'] : ['mcp', 'evaluation']),
+    // Revocation must survive a lost worker, not just an in-process abort.
+    sql`(${tokens.parentSessionId} IS NULL OR EXISTS (
+      SELECT FROM tokens parent WHERE parent.id = ${tokens.parentSessionId}
+        AND parent.user_id = ${tokens.userId} AND parent.purpose = 'session'
+        AND parent.revoked_at IS NULL AND parent.expires_at > now()
+    ))`,
   ));
   if (identity && (identity.kind === 'evaluation') === (identity.purpose === 'evaluation')) return identity;
   return undefined;
 }
 
 export type Identity = NonNullable<Awaited<ReturnType<typeof authenticate>>>;
+
+// A turn never receives the user's cookie or long-lived external credential.
+// Share-locking the session orders issuance against concurrent logout.
+export async function delegateTurn(db: Db, identity: Identity) {
+  if (identity.purpose !== 'session' || identity.kind !== 'ordinary') return;
+  const { tokenId, userId } = identity;
+  return db.transaction(async tx => {
+    const [session] = await tx.select({ id: tokens.id }).from(tokens).where(and(
+      eq(tokens.id, tokenId), eq(tokens.userId, userId), eq(tokens.purpose, 'session'),
+      isNull(tokens.revokedAt), gt(tokens.expiresAt, sql`clock_timestamp() + interval '40 seconds'`),
+    )).for('share');
+    if (!session) return;
+    const token = randomBytes(32).toString('base64url');
+    // Recycle only spent short leases for this owner. Never reuse an external
+    // credential, revive its token, or let a late finally revoke a newer lease.
+    const [spent] = await tx.select({ id: tokens.id }).from(tokens).where(and(
+      eq(tokens.userId, userId), eq(tokens.purpose, 'mcp'),
+      sql`${tokens.parentSessionId} IS NOT NULL`,
+      sql`(${tokens.revokedAt} IS NOT NULL OR ${tokens.expiresAt} <= now())`,
+    )).limit(1).for('update', { skipLocked: true });
+    const lease = { parentSessionId: tokenId, hash: digest(token), createdAt: sql`now()`, revokedAt: null,
+      expiresAt: sql`now() + interval '40 seconds'` };
+    const [issued] = spent
+      ? await tx.update(tokens).set(lease).where(eq(tokens.id, spent.id)).returning({ id: tokens.id })
+      : await tx.insert(tokens).values({ userId, purpose: 'mcp', ...lease }).returning({ id: tokens.id });
+    if (!issued) throw new Error('Delegation failed');
+    return { token, revoke: async () => {
+      await db.update(tokens).set({ revokedAt: sql`clock_timestamp()` })
+        .where(and(eq(tokens.id, issued.id), eq(tokens.hash, lease.hash)));
+    } };
+  });
+}

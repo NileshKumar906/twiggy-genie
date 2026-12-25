@@ -55,6 +55,8 @@ Five additional tools, each returning Cart:
 | clear_cart | `confirm_clear: true` | Explicitly abandon all items and temporary constraints, never the profile. Do not use as a fallback for a conflict. |
 | update_order_constraints | L; `revise?` boolean, `reset?` array | Tighten by default. Only explicitly approved revisions may change a named temporary field. |
 
+**Conditional edits (local 4B.1, additive).** `view_cart` and successful cart writes also return an opaque `cart_revision`. Pass it as `expected_revision` to add_to_cart, update_cart_item, remove_from_cart, swap_cart_item or update_order_constraints. Add, set and swap also accept `expected_unit_price` in INR; this is a comparison, not a client-supplied selling price. The server checks owner/profile/cart identity and version under lock and checks the selected price before commit. On `CART_CHANGED`, refresh, re-present and get another decision. Use the **new** revision after every successful write, including a restriction update. This is not a retry key or approval proof. Omission preserves unconditional legacy behavior; clear and checkout contracts are unchanged.
+
 **Shared result shapes**
 
 - Restaurant: `restaurant_id, name, city, cuisine, rating, is_open`. Dish: `dish_id, name, price, rating, veg_type, jain_friendly, allergens, spice_level, prep_minutes, eta_minutes, eligible, reasons, warnings`. Effective limits: L plus `unsupported_allergens, default_budget`; diet and allergen list always present.

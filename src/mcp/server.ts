@@ -30,9 +30,9 @@ function effective(r: Cart['effective']) {
 function item(i: { dishId: string; name: string | null; quantity: number; unitPrice: number; subtotal: number }) {
   return { dish_id: i.dishId, name: i.name, quantity: i.quantity, unit_price: i.unitPrice, subtotal: i.subtotal };
 }
-function cart(c: Cart) {
+function cart(c: Omit<Cart, 'revision'> & { revision?: string }) {
   return { restaurant: c.restaurant && restaurant(c.restaurant), items: c.items.map(item), empty: !c.items.length,
-    cart_version: c.version, subtotal: c.total, total: c.total, eta_minutes: c.etaMinutes,
+    cart_revision: c.revision, cart_version: c.version, subtotal: c.total, total: c.total, eta_minutes: c.etaMinutes,
     constraints: limits(c.constraints), effective: effective(c.effective), warnings: c.warnings,
     reasons: c.reasons, additional_confirmation: c.additionalConfirmation };
 }
@@ -62,8 +62,8 @@ export function buildServer({ authInfo }: McpRequestContext, db: Db, secondsPerM
   const tracker = authInfo.extra?.work;
   if (!(tracker instanceof ToolWork)) throw new Error('Missing tool work tracker');
   const work = tracker;
-  const edit = async (action: Parameters<typeof mutateCart>[2], body: object) =>
-    cart(await mutateCart(db, user, action, body));
+  const edit = async (action: Parameters<typeof mutateCart>[2], body: object, guard?: Parameters<typeof mutateCart>[4]) =>
+    cart(await mutateCart(db, user, action, body, guard));
   async function order(kind: 'track' | 'cancel', id?: string) {
     const o = await readOrders(db, user, id ? { kind, id } : { kind: 'latest' });
     if ('orders' in o) throw new Error('Expected one order');
@@ -113,7 +113,7 @@ export function buildServer({ authInfo }: McpRequestContext, db: Db, secondsPerM
     tool('add_to_cart', 'Increment quantity (default 1). After timeout view_cart before retry. Limits persist on success. To switch restaurants ask before using replace_cart=true.',
       schema.add, schema.cart, 'replace', q => edit(q.replace_cart ? 'replace' : 'add', {
         dishId: q.dish_id, restaurantId: q.restaurant_id, quantity: q.quantity, constraints: schema.toLimits(q),
-      }));
+      }, q));
     tool('view_cart', 'Inspect your current items, INR total, effective limits, warnings and blocking reasons without changing anything.',
       schema.empty, schema.cart, 'read', () => viewCart(db, user).then(cart));
     tool('preview_order', 'Revalidate cart and create a five-minute confirmation_id, replacing prior previews. Show the summary and wait for explicit approval. Does not order.',
@@ -137,12 +137,12 @@ export function buildServer({ authInfo }: McpRequestContext, db: Db, secondsPerM
     tool('cancel_order', 'Cancel the specified order only with user authorization during PLACED or ACCEPTED. Check track_order if refused.',
       schema.orderId, schema.tracking, 'repeatable', q => order('cancel', q.order_id));
     tool('update_cart_item', 'Set the absolute quantity of an existing dish, not an increment. Use remove_from_cart for zero.',
-      schema.set, schema.cart, 'replace', q => edit('set', { dishId: q.dish_id, restaurantId: q.restaurant_id, quantity: q.quantity }));
+      schema.set, schema.cart, 'replace', q => edit('set', { dishId: q.dish_id, restaurantId: q.restaurant_id, quantity: q.quantity }, q));
     tool('remove_from_cart', 'Remove one entire line; retain the other items and temporary limits.',
-      schema.remove, schema.cart, 'repeatable', q => edit('remove', { dishId: q.dish_id }));
+      schema.remove, schema.cart, 'repeatable', q => edit('remove', { dishId: q.dish_id }, q));
     tool('swap_cart_item', 'Atomically replace from_dish_id with dish_id at the same restaurant. Set the desired final quantity. Failure keeps the original.',
       schema.swap, schema.cart, 'replace', q => edit('swap', { from: q.from_dish_id, dishId: q.dish_id,
-        restaurantId: q.restaurant_id, quantity: q.quantity }));
+        restaurantId: q.restaurant_id, quantity: q.quantity }, q));
     tool('clear_cart', 'Only after explicit approval, abandon the whole cart and temporary limits. Saved profile restrictions remain.',
       schema.clear, schema.cart, 'repeatable', () => edit('clear', {}));
     tool('update_order_constraints', 'Persist hard restrictions BEFORE an edit, even on an empty cart. Default tighten only; revise=true with explicit user approval replaces named fields. reset lists fields to restore to profile. Allergens only accumulate.',
@@ -150,7 +150,7 @@ export function buildServer({ authInfo }: McpRequestContext, db: Db, secondsPerM
         if (q.reset && !q.revise) throw new DomainError('INVALID_CONSTRAINT');
         const reset = Object.keys(schema.wireLimit).filter(key =>
           q.reset?.includes(schema.wireLimit[key as keyof typeof schema.wireLimit]));
-        return edit(q.revise ? 'revise' : 'restrict', { constraints: schema.toLimits(q), ...(q.reset ? { reset } : {}) });
+        return edit(q.revise ? 'revise' : 'restrict', { constraints: schema.toLimits(q), ...(q.reset ? { reset } : {}) }, q);
       });
   });
 }

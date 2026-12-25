@@ -20,6 +20,7 @@
     "benchmark": "npm test -- --benchmark",
     "test:unit": "vitest run tests/dataset.test.ts tests/policy.test.ts",
     "smoke:mcp": "npm test -- tests/mcp-client.test.ts",
+    "eval:genie": "node --experimental-strip-types scripts/test.ts --genie-eval",
     "verify:public": "node --experimental-strip-types scripts/verify-public.ts",
     "db:bootstrap": "npm run data:acquire && npm run db:migrate && npm run db:seed",
     "db:generate": "drizzle-kit generate --dialect postgresql --schema ./src/db/schema.ts --out ./migrations",
@@ -30,6 +31,7 @@
     "verify:data": "node --experimental-strip-types scripts/verify-data.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
     "@modelcontextprotocol/express": "2.0.3",
     "@modelcontextprotocol/node": "2.1.3",
     "@modelcontextprotocol/server": "2.6.0",
@@ -43,7 +45,6 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.6.0",
     "@types/express": "5.0.6",
     "@types/node": "22.20.8",
     "@types/pg": "8.23.1",

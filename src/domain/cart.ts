@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db, Tx } from '../db/client.ts';
@@ -63,23 +64,35 @@ export async function inspectCart(tx: Tx, state: Context) {
     ...await assess(tx, state, cart?.restaurantId ?? null, await quantities(tx, state)) };
 }
 
-export function viewCart(db: Db, userId: string) {
-  return db.transaction(async tx => inspectCart(tx, await context(tx, userId)));
+// A version alone repeats after clear/recreate. This is an observation, not a credential.
+function revision({ profile, cart }: Context) {
+  return createHash('sha256').update([profile.userId, profile.version, cart?.id, cart?.version].join(':')).digest('hex');
 }
 
-export function mutateCart(db: Db, userId: string, action: Action, input: unknown) {
+export function viewCart(db: Db, userId: string) {
+  return db.transaction(async tx => {
+    const state = await context(tx, userId);
+    return { ...await inspectCart(tx, state), revision: revision(state) };
+  });
+}
+
+export function mutateCart(db: Db, userId: string, action: Action, input: unknown,
+  guard?: { expected_revision?: string | undefined; expected_unit_price?: number | undefined }) {
   const body = z.record(z.string(), z.unknown()).parse(input);
   if (Object.hasOwn(body, 'action')) throw new DomainError('INVALID_CONSTRAINT');
   const command = commands.parse({ ...body, action });
   return db.transaction(async tx => {
     const state = await context(tx, userId);
     const { cart, profile } = state;
+    if (guard?.expected_revision !== undefined && guard.expected_revision !== revision(state))
+      throw new DomainError('CART_CHANGED');
     if (command.action === 'clear') {
       if (cart) {
         await tx.update(carts).set({ version: cart.version + 1, closedAt: sql`clock_timestamp()` }).where(eq(carts.id, cart.id));
         await revokePreviews(tx, userId);
       }
-      return inspectCart(tx, { profile, cart: undefined, limits: {} });
+      const cleared = { profile, cart: undefined, limits: {} };
+      return { ...await inspectCart(tx, cleared), revision: revision(cleared) };
     }
 
     const lines = await quantities(tx, state);
@@ -119,6 +132,9 @@ export function mutateCart(db: Db, userId: string, action: Action, input: unknow
       lines.set(command.dishId, quantity);
     }
     const result = await assess(tx, state, restaurant, lines);
+    if (guard?.expected_unit_price !== undefined && 'quantity' in command &&
+      result.items.find(i => i.dishId === command.dishId)?.unitPrice !== guard.expected_unit_price)
+      throw new DomainError('CART_CHANGED');
     // Save independent constraints even if they now block checkout. Never install an unsafe new item.
     if ('quantity' in command && result.reasons[0]) {
       if (!original) throw new DomainError(result.reasons[0]);
@@ -145,6 +161,6 @@ export function mutateCart(db: Db, userId: string, action: Action, input: unknow
       })));
     }
     await revokePreviews(tx, userId);
-    return { cartId: saved.id, version: saved.version, ...result };
+    return { cartId: saved.id, version: saved.version, revision: revision({ ...state, cart: saved }), ...result };
   });
 }

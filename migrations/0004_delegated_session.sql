@@ -1,0 +1,3 @@
+ALTER TABLE "tokens" ADD COLUMN "parent_session_id" uuid;--> statement-breakpoint
+ALTER TABLE "tokens" ADD CONSTRAINT "tokens_parent_session_id_tokens_id_fk" FOREIGN KEY ("parent_session_id") REFERENCES "public"."tokens"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "tokens" ADD CONSTRAINT "delegated_mcp_only" CHECK ("tokens"."parent_session_id" IS NULL OR "tokens"."purpose" = 'mcp');

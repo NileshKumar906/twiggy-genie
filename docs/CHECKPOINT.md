@@ -1,6 +1,28 @@
-# Phase 3.1 · Backend checkpoint
+# Phase 4B.1 · focused local checkpoint, 25 December 2026
 
-**Closed for backend integration on 25 December 2026.** Reviewed commit `fec288f4a53972c9c9a529d55de9b7ba6d580143` matched local `main` and `origin/main` at the clean start of this documentation review. [Production acceptance](ACCEPTANCE.md) records hosted outcomes and open release checks. [Phase 4](PHASE4.md) is planned, not implemented.
+**Proceed with isolated Phase 4C engineering, not public release.** Reran the uncommitted 4A/4B baseline (181/181). No paid inference or production access. Prior evidence below is historical.
+
+| Severity | Reproduction and correction |
+|---|---|
+| High · stale writes | [Two-client tests](../tests/genie-races.test.ts) paused the SDK between observation and POST. All four original race probes failed: 4 became 2, an extra increment produced 3 instead of 2, an old removal deleted a recreated version-1 line, and a removed target remained in the reply. Locked conditional edits now refresh on conflict; added coverage for restaurant changes, intervening writes after constraint persistence and changed unit prices. |
+| High · missed restrictions | With omitted proposals, “no peanuts, dairy or soy” retained only peanuts, “not vegetarian” became veg and a budget increase stayed at the old total. [Language regressions](../tests/genie-language.test.ts) cover lists, ambiguity, unlabelled allergy follow-ups, temporary scope, Hinglish and corrections. This is not complete language understanding. |
+| Medium · delegated session lifetime | [Logout without worker cleanup](../tests/genie-mcp.test.ts) left a short bearer usable (HTTP 200). [Migration 0004](../migrations/0004_delegated_session.sql) and a live parent-session check now give 401. Spent leases rotate; long-lived credentials stay independent. Local shared-IP traffic passed without limiter changes. |
+| Medium · provider readiness | Added stateless encrypted replay, known-usage accounting on malformed calls, bounded preflight reservations and a [gated comparison](GENIE-EVAL.md). Mocked HTTP is not proof of live availability. No model writes, checkout, cross-owner leakage or secrets in tested traces were observed. |
+
+Windows Node 22.17.0, PostgreSQL 18.4: strict typecheck, build, **201/201 tests in 24 files** (24.21 s), **58/58 Genie tests in six files** (subset), 6/6 scripted probes, 15/15 overlapping diagnostic turns, six pinned inputs with existing warnings, zero npm audit vulnerabilities. Outstanding: live model quality, staging HTTPS re-entry, edge throttling, durable multi-process spend and turn coordination, broader language evaluation, and trusted human checkout.
+
+## Phase 4A/4B · local checkpoint, 25 December 2026
+
+**Ready for technical review and an approved model smoke, not release.** Clean starting revision `486ebf8`. Before runtime changes: strict typecheck, all six pinned inputs (existing spice-zero and injection warnings) and 143 tests in 18 files passed. Windows sandbox initdb failed; the unmodified isolated runner passed outside it.
+
+- [Agent walkthrough and provider selection](PHASE4.md) · [Scripted evidence and unrun holdouts](GENIE-EVAL.md). Added session-bound MCP delegation, official SDK at runtime, bounded two-decision shopper, read-only model actions, explicit cart commands, reconciliation, opt-in Responses adapter, metrics and tests. No schema change, commerce rule change, frontend or chat checkout.
+- Windows Node 22.17.0: typecheck and compiled build passed. Clean runtime-only npm installation and compiled app import passed. npm audit reported zero vulnerabilities. Final isolated regression: **181 tests / 22 files**, 19.18 seconds reported by Vitest. The 38 new cases include HTTP fixtures and actual MCP tests, not 38 model evaluations. Six scripted development probes passed, not an official 40-intent run.
+- An expanded suite reached the real 30/minute route limiter (429); separated auth tests onto the transport fixture instead of raising the limit. The lost-response test drops a committed add, confirms one unit by an independent read and requires UNCERTAIN. Other regressions cover omitted declaration filters, unrelated cart reductions, stale continuations, logout during inference and malicious proposals.
+- No live model requests, paid services, fresh hosted CI, Docker execution, Railway operations or changes to production data. Current hosted evidence remains below. Before rollout: authorize and measure model access/spend, review retention and abuse limits, exercise public-origin re-entry from staging, address cross-client write races, and complete [release checks](ACCEPTANCE.md#release-checks-still-open).
+
+## Phase 3.1 · Backend checkpoint
+
+**Closed for backend integration on 25 December 2026.** Reviewed commit `fec288f4a53972c9c9a529d55de9b7ba6d580143` matched local `main` and `origin/main` at the clean start of that documentation review. [Production acceptance](ACCEPTANCE.md) records hosted outcomes and open release checks.
 
 The rest of this checkpoint preserves the **historical local refinement** from `f4ed17e` to `fec288f`. Review with `git diff f4ed17e fec288f`. The results below were not rerun for documentation closure.
 

@@ -1,6 +1,6 @@
-# Architecture · Phase 3.1
+# Architecture · Phase 4B.1
 
-Railway runs one public Express replica with an eight-connection PostgreSQL pool. A separate private scheduled process uses one connection, performs bounded cleanup and exits. There is no resident worker or AI agent. HTTP transport state is not user state. See [API contracts](README.md) and [deployed settings](docs/RAILWAY.md#production-settings).
+Railway runs one public Express replica with an eight-connection PostgreSQL pool. A separate private scheduled process uses one connection, performs bounded cleanup and exits. The local agent is an optional module of the same Express service, not a worker or a production deployment. HTTP transport state is not user state. See [API contracts](README.md) and [deployed settings](docs/RAILWAY.md#production-settings).
 
 ## Relational model
 
@@ -101,6 +101,24 @@ The globally unique dish ID is sufficient on MCP. When restaurant ID is omitted,
 
 [Black-box contract](scripts/mcp-contract.ts) uses only evaluation HTTP, tools/list and tools/call. The [SDK test](tests/mcp-client.test.ts) independently checks stored proof, order, lines and cart. [Adversarial transport tests](tests/mcp-adversarial.test.ts) deliberately change only isolated database copies. [Proxy test](tests/mcp-proxy.test.ts) forwards real HTTP streams locally; it does not verify actual TLS or provider buffering.
 
-## Outside this phase
+## Trusted agent boundary
 
-The [Genie plan](docs/PHASE4.md) keeps model orchestration outside commerce transactions and routes all agent commerce through MCP. Human approval and live browser updates remain unimplemented. The 40 sample intents are evaluation inputs, never branching rules.
+```mermaid
+flowchart LR
+  Web[Session + Origin] --> Turn[Turn admission and continuation]
+  Turn --> Controller
+  Controller -->|bounded projection| Model[Responses API]
+  Model -->|untrusted function proposal| Controller
+  Controller -->|validated action| Client[Official MCP client]
+  Client -->|per-turn bearer| Endpoint[/mcp/]
+  Endpoint --> Commerce[Existing domain transactions]
+  Controller -->|typed facts and progress| Web
+```
+
+[Authentication](src/auth/tokens.ts) locks and rechecks an ordinary session before issuing a 40-second standard MCP bearer for that owner. The token is never sent to the provider or browser. Logout drops local context and aborts active work. Revocation is attempted before the response and on exceptional exit; process death leaves only the short expiry. Normal external tokens are independent. No transaction or database connection spans inference or a loopback HTTP call.
+
+[Routes](src/genie/routes.ts) admit one active turn per owner; a single-use session continuation references bounded memory. [Controller](src/genie/controller.ts) reads the cart on entry, separates [browsing](src/genie/shopping.ts) from [explicit edits](src/genie/edits.ts), then emits a validated [reply](src/genie/contracts.ts). [Transport](src/genie/mcp.ts) compares discovered schemas to shared wire contracts. Production takes the public HTTPS route through the real edge, never a private request with synthetic proxy headers. No domain calls, SQL or REST commerce fallback in the agent.
+
+[Migration 0004](migrations/0004_delegated_session.sql) links a delegated lease to its session. Bearer authentication rechecks the parent, and issuance rotates spent rows with a new digest. Existing external tokens have no parent. [Cart transactions](src/domain/cart.ts) compare optional MCP revisions under the owner lock and the selected unit price under catalogue locks. Genie requires these guards; legacy clients can omit them. The separate constraint and line transactions are not a single atomic batch.
+
+The [walkthrough](docs/PHASE4.md) covers limits, recovery and trade-offs. Human approval, browser streaming and distributed turn coordination remain unimplemented. Sample intents are evaluation inputs, never branching rules.

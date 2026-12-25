@@ -1,4 +1,5 @@
 const failures = {
+  CART_CHANGED: [409, 'Cart, profile or price changed. Inspect the cart and review the selection again.'],
   PROFILE_REQUIRED: [409, 'Save a delivery profile first.'],
   NOT_FOUND: [404, 'Resource not found.'],
   CART_EMPTY: [409, 'Add a dish before previewing the order.'],

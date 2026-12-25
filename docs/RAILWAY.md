@@ -1,5 +1,7 @@
 # Railway release runbook · Phase 3.1 simulation
 
+This describes the **deployed backend**. The local Phase 4A/4B code is not a Railway release. Leave Genie disabled; before any future enablement verify service-to-public-origin HTTPS re-entry without synthetic headers, project spending/abuse controls, privacy and token retention, and single-replica turn semantics. See the [agent boundary](PHASE4.md).
+
 **Deployed.** See [December 25 acceptance](ACCEPTANCE.md) for the production identifiers, evidence and unresolved release checks. This runbook distinguishes actual settings from instructions for an authorized future deployment. No billing change is authorized.
 
 ## Production settings

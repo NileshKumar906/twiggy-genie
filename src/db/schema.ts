@@ -48,8 +48,11 @@ export const profiles = pgTable('profiles', {
 export const tokens = pgTable('tokens', {
   id: id(), userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   hash: text().notNull().unique(), purpose: purpose().notNull(),
+  parentSessionId: uuid('parent_session_id'),
   createdAt: created(), expiresAt: time('expires_at').notNull(), revokedAt: time('revoked_at'),
 }, t => [
+  foreignKey({ columns: [t.parentSessionId], foreignColumns: [t.id] }).onDelete('cascade'),
+  check('delegated_mcp_only', sql`${t.parentSessionId} IS NULL OR ${t.purpose} = 'mcp'`),
   check('valid_expiry', sql`${t.expiresAt} > ${t.createdAt}`),
   index('tokens_owner').on(t.userId, t.purpose),
   index('tokens_expiry').on(t.expiresAt),

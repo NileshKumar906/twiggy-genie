@@ -24,7 +24,10 @@ const limits = {
 export const constraints = z.strictObject(limits);
 export const wireLimit = { diet: 'diet', orderLimit: 'max_total', itemLimit: 'max_price',
   maxEta: 'max_eta_minutes', minSpice: 'min_spice', maxSpice: 'max_spice' } as const;
+const cartRevision = z.string().regex(/^[a-f0-9]{64}$/);
+const expected_revision = cartRevision.optional().describe('Apply only to this view_cart revision; refresh on CART_CHANGED.');
 export const revision = constraints.extend({
+  expected_revision,
   revise: z.boolean().optional().describe('True only with explicit authorization to revise named temporary restrictions.'),
   reset: z.array(z.enum(wireLimit)).min(1).max(6).optional().describe('With revise=true only: remove named temporary caps or diet.'),
 });
@@ -41,12 +44,13 @@ export const query = z.strictObject({
   sort: z.enum(['recommended', 'rating', 'price', 'eta']).optional(), limit: z.int().min(1).max(20).default(8), ...limits,
 });
 export const menuInput = z.strictObject({ restaurant_id: restaurantId, eligible_only: z.boolean().default(false) });
-const line = { dish_id: dishId, restaurant_id: restaurantId.optional(), quantity };
+const line = { dish_id: dishId, restaurant_id: restaurantId.optional(), quantity, expected_revision,
+  expected_unit_price: rupees.optional().describe('Refuse a changed catalogue price; never sets the price.') };
 export const add = z.strictObject({ ...line, quantity: quantity.default(1), ...limits,
   replace_cart: z.boolean().optional().describe('Only with explicit approval: atomically replace ALL lines, retaining limits.') });
 export const set = z.strictObject(line);
 export const swap = z.strictObject({ ...line, from_dish_id: dishId });
-export const remove = z.strictObject({ dish_id: dishId });
+export const remove = z.strictObject({ dish_id: dishId, expected_revision });
 export const clear = z.strictObject({ confirm_clear: z.literal(true) });
 export const place = z.strictObject({ confirmation_id: z.uuid(),
   acknowledgement: z.uuid().optional().describe('Only after explicit second approval: challenge from RECONFIRMATION_REQUIRED.') });
@@ -76,7 +80,7 @@ const nullableText = z.string().min(1).nullable();
 
 const items = z.array(item).max(25);
 export const cart = z.strictObject({ restaurant: restaurant.nullable(), items, empty: z.boolean(),
-  cart_version: z.int().nonnegative(), subtotal: z.int().nonnegative(), total: z.int().nonnegative(),
+  cart_revision: cartRevision.optional(), cart_version: z.int().nonnegative(), subtotal: z.int().nonnegative(), total: z.int().nonnegative(),
   eta_minutes: minutes, constraints, effective, warnings: strings, reasons: strings, additional_confirmation: z.boolean() });
 export const preview = cart.extend({ confirmation_id: z.uuid(), expires_at: instant, message: z.string(),
   destination: z.strictObject({ city: z.string(), address: nullableText, lat: z.number(), lng: z.number(),

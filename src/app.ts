@@ -5,14 +5,18 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 import express, { type ErrorRequestHandler } from 'express';
 import { ZodError } from 'zod';
 import { apiRoutes } from './auth/routes.ts';
-import { authenticate } from './auth/tokens.ts';
+import { authenticate, delegateTurn } from './auth/tokens.ts';
+import { configuredProvider, type Provider } from './genie/provider.ts';
+import { genieRoutes } from './genie/routes.ts';
+import type { Metrics } from './genie/contracts.ts';
 import { readConfig } from './config/env.ts';
 import { connect } from './db/client.ts';
 import { DomainError, errorBody } from './domain/errors.ts';
 import { logFailure } from './log.ts';
 import { buildServer, ToolWork } from './mcp/server.ts';
 
-export function createApp(env: NodeJS.ProcessEnv) {
+export function createApp(env: NodeJS.ProcessEnv, provider: Provider | undefined = configuredProvider(env),
+  record?: (metrics: Metrics) => void) {
   const { production, host, port, origin, proxy, databaseUrl, databaseCa, probe, secondsPerMinute, edge } = readConfig(env);
   const db = connect(databaseUrl, databaseCa);
   const app = express();
@@ -50,7 +54,7 @@ export function createApp(env: NodeJS.ProcessEnv) {
   app.get('/readyz', async (_req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
-      await db.$client.query(`SELECT carts.version, confirmations.consumed_at, orders.seconds_per_minute, order_items.name
+      await db.$client.query(`SELECT tokens.parent_session_id, carts.version, confirmations.consumed_at, orders.seconds_per_minute, order_items.name
         FROM users, profiles, tokens, restaurants, dishes, carts, cart_items, confirmations, orders, order_items LIMIT 0`);
       if (edge) {
         const result = await db.$client.query('SELECT (SELECT count(*) FROM restaurants) = 120 AND (SELECT count(*) FROM dishes) = 3000 AS seeded');
@@ -102,7 +106,8 @@ export function createApp(env: NodeJS.ProcessEnv) {
       else res.once('close', release);
     }
   };
-  app.use('/api', apiRoutes(db, production, secondsPerMinute, admit(true)));
+  const genie = genieRoutes(provider, origin, identity => delegateTurn(db, identity), record);
+  app.use('/api', apiRoutes(db, production, secondsPerMinute, admit(true), genie));
 
   const onerror = (error: Error) => logFailure('mcp', error);
   const mcp = createMcpHandler(ctx => buildServer(ctx, db, secondsPerMinute), { legacy: 'stateless', onerror });

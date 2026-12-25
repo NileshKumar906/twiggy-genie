@@ -43,3 +43,13 @@ Codex checked the clean b7d1e71 checkout and official Railway documentation, ver
 ## Phase 3.1 production closure · 25 December 2026
 
 The operator supplied Railway deployment, TLS, SQL, ingress, authenticated restart and Inspector results, plus historical CI and image outcomes. Codex compared these with the reviewed source, tests and verification scripts, corrected the documentation, recorded [acceptance and gaps](docs/ACCEPTANCE.md) and drafted the [Genie implementation sequence](docs/PHASE4.md). The temporary independent runner tested ingress, not authenticated commerce. This review did not independently operate Railway, repeat live orders, change runtime behavior, implement Genie or evaluate a model.
+
+## Phase 4A/4B · local development
+
+Codex reviewed the supplied task, repository, official dataset documentation and sample intents. The full competition brief was not found. Codex consulted official OpenAI model cards, quickstart, function-calling and Responses contracts without inference, implemented the [controller, adapter and MCP integration](docs/PHASE4.md), and wrote the tests, scripted probes, additional unrun cases and documentation. Development fixtures deliberately prescribe model proposals. They exercise orchestration, **not** independent intent recognition, language fluency or model safety.
+
+The [checkpoint](docs/CHECKPOINT.md) records the clean baseline, sandbox issue, rate-limit regression and final verification. No live inference, official agent score, paid authorization, production change, independent audit or human consent evidence. The operator should review code, data minimization and [evaluation gates](docs/GENIE-EVAL.md) before enabling billable access.
+
+## Phase 4B.1 · focused local audit
+
+Codex reproduced stale edits with two authenticated clients and a delegated bearer surviving logout without worker cleanup. It added guarded transactions, session binding, bounded conversational commands and constraint checks, provider fixtures, spending reservations and the [comparison driver](scripts/genie-eval.ts). Official OpenAI documentation was checked for Responses, reasoning replay and candidate rates. All inference was scripted or mocked. No live comparison, deployment or holdout scoring.

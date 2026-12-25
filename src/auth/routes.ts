@@ -12,6 +12,7 @@ import type { Db } from '../db/client.ts';
 import { users, profiles, tokens } from '../db/schema.ts';
 import { evaluationInput, profileInput } from '../domain/profile.ts';
 import { authenticate, issue, sessionMs, type Identity } from './tokens.ts';
+import type { genieRoutes } from '../genie/routes.ts';
 
 const credentials = z.strictObject({
   email: z.string().trim().toLowerCase().max(254).pipe(z.email()),
@@ -28,7 +29,8 @@ const limit = (count: number) => rateLimit({
 });
 
 export function apiRoutes(db: Db, production: boolean, secondsPerMinute: number,
-  admitEvaluation: (run: (req: express.Request, res: express.Response) => Promise<void>) => RequestHandler) {
+  admitEvaluation: (run: (req: express.Request, res: express.Response) => Promise<void>) => RequestHandler,
+  genie: ReturnType<typeof genieRoutes>) {
   const api = express.Router();
   const cookieName = production ? '__Host-twiggy' : 'twiggy';
   const cookie = { path: '/', httpOnly: true, sameSite: 'strict', secure: production } as const;
@@ -97,8 +99,10 @@ export function apiRoutes(db: Db, production: boolean, secondsPerMinute: number,
   api.get('/auth/me', web(async (identity, _req, res) => {
     res.json({ id: identity.userId, email: identity.email });
   }));
-  api.post('/auth/logout', web(async ({ tokenId }, _req, res) => {
-    await db.update(tokens).set({ revokedAt: sql`now()` }).where(eq(tokens.id, tokenId));
+  api.post('/genie', limit(30), json, web(genie.handle));
+  api.post('/auth/logout', web(async (identity, _req, res) => {
+    await db.update(tokens).set({ revokedAt: sql`now()` }).where(eq(tokens.id, identity.tokenId));
+    genie.forget(identity);
     res.clearCookie(cookieName, cookie).sendStatus(204);
   }));
   api.post('/mcp/tokens', limit(30), json, web(async ({ userId }, req, res) => {

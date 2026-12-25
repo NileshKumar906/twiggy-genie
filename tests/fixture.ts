@@ -5,16 +5,18 @@ import { randomUUID } from 'node:crypto';
 import { migrateDatabase, seed } from '../src/db/maintenance.ts';
 import { connect, type Db } from '../src/db/client.ts';
 import { testUrl } from './test-url.ts';
+import type { Provider } from '../src/genie/provider.ts';
+import type { Metrics } from '../src/genie/contracts.ts';
 export { testUrl };
 
 export const evalProfile = { diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 500 };
 
-export function useServer(isolatedCatalogue = false) {
+export function useServer(isolatedCatalogue = false, provider?: Provider, record?: (metrics: Metrics) => void) {
   let db: Db;
   let databaseUrl: string;
   let stop: () => Promise<void>;
   async function start(speed: string) {
-    const service = createApp({ NODE_ENV: 'test', DATABASE_URL: databaseUrl, SIM_SECONDS_PER_MINUTE: speed });
+    const service = createApp({ NODE_ENV: 'test', DATABASE_URL: databaseUrl, SIM_SECONDS_PER_MINUTE: speed }, provider, record);
     db = service.db;
     const server = service.app.listen(0, '127.0.0.1');
     await once(server, 'listening');
