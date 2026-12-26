@@ -42,6 +42,13 @@ export async function smokeOrCheck(suite: string) {
         AND has_table_privilege('groq_reservations','INSERT')
         AND has_table_privilege('groq_reservations','UPDATE') AS ok`);
       if (!result.rows[0].ok) throw new Error('Missing grants');
+      if (process.env.GENIE_LEDGER_SUMMARY === 'yes') {
+        const history = await db.$client.query(`SELECT tokens AS accounted_or_reserved,
+          settled_at IS NOT NULL AS response_recorded, blocked_until IS NOT NULL AS block_recorded,
+          requests_left IS NOT NULL OR tokens_left IS NOT NULL AS quota_headers
+          FROM groq_reservations ORDER BY created_at DESC LIMIT 6`);
+        console.log(JSON.stringify({ latestFirst: history.rows }));
+      }
       console.log(JSON.stringify({ model, localConfiguration: 'valid', inference: false, billingVerifiedByApi: false }));
     } finally { await db.$client.end(); }
     return;

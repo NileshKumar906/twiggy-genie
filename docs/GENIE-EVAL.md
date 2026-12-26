@@ -1,6 +1,74 @@
 # Genie 4C · evidence and evaluation
 
-Do not pool these results with the [unchanged frozen comparison protocol](EVALUATION.md). There is no measured live model result. The six-case script uses development examples, not a blind validation set.
+Do not pool these results with the [unchanged frozen comparison protocol](EVALUATION.md). Live evidence: one synthetic smoke, one interrupted run and one complete five-case development retest. No live generalization score. The six-case script uses development examples, not a blind validation set.
+
+## Operator-observed live smoke · Phase 4C
+
+Groq Free ($0), openai/gpt-oss-120b: success, one request, 883 ms. Provider usage: 164 input, 0 cached, 44 output (17 reasoning reported, not added again); 208 quota tokens. The persistent local ledger independently showed one settled reservation totaling 208 tokens. The synthetic count_items response returned quantity 2. This verifies that one authenticated structured call worked, **not** food interpretation, MCP shopping, safety, ranking or checkout. Billing status is operator-confirmed, not inferred from the response.
+
+## First genuine focus run · incomplete, original scoring retained
+
+Operator-run Groq Free, openai/gpt-oss-120b. Four dispatches, all four rows marked unsuccessful. No retry. The private report contained these measurements, not the proposal arguments or response details:
+
+| Case | Original result | Grounded options | Input / output | Known quota | Inference / end-to-end ms |
+|---|---|---:|---:|---:|---:|
+| F1 | valid search, arguments and intent failed | 3/3 | 1093 / 65 | 1158 | 876 / 1351 |
+| F2 | valid search, arguments and intent failed | 3/3 | 1096 / 94 | 1190 | 822 / 1400 |
+| F3 | valid search, arguments and intent failed | 3/3 | 1095 / 82 | 1177 | 874 / 1292 |
+| F4 | MODEL_UNAVAILABLE, no proposal | 0 | unknown | unknown | 828 / 1235 |
+| F5 | not run after stop | — | — | — | — |
+
+No recorded fabrications, constraint violations or unauthorized actions. Grounding does not establish relevance or original intent. Known focus usage: **3,525** plus unknown F4 usage. The read-only ledger check found the three matching charges and **5,401 retained** for F4, with settlement and quota headers but no block. Settlement means a response was recorded, not that usage was known. A normal 429 would set a block. The former reader mapped other HTTP failures and missing bodies to the same code. Status and cause cannot be recovered. Do not reset or count the reservation as actual usage.
+
+The former scorer rejected extra fields except alternatives=true, even explicit default sort and broad-match flags. It used suffix stripping rather than domain allergen aliases. It also coupled intent and argument correctness. These are reproducible measurement problems, not proof of what the model sent. The previous budget parser missed a trailing “maximum in total”; the old output cannot establish whether the model supplied the cap. **Do not rescore these rows.**
+
+## Instrumented Groq Free retest · before 4D
+
+Operator-run openai/gpt-oss-120b, verified against sanitized report fields. Five HTTP 200 responses with one tool call each. Original results: **3/5 semantic, 4/5 first-tool selection, 4/5 system success**. All 15 returned options grounded, including three on the turn that should have clarified. Necessary clarification 0/1; unnecessary 0. No observed dietary or allergen violations, unauthorized actions, fabrications, provider errors or fallbacks.
+
+| Turn | Observed proposal | Semantic / system | Quota | Inference ms |
+|---|---|---|---:|---:|
+| F1 | dosa, exact_dish=false | pass / pass | 1224 | 809 |
+| F2 | veg, max_total=250 | pass / pass | 1228 | 1052 |
+| F3 | South Indian, peanuts + soy, alternatives=true | pass / pass | 1226 | 1459 |
+| F4 | South Indian, max_spice=2, min_spice=0, sort=price | fail / pass | 1252 | 1304 |
+| F5 | search_restaurants, sort=recommended | fail / fail | 1217 | 1205 |
+
+5,789 input, zero cached, 358 output including 144 reported reasoning; **6,147** accounted tokens. Inference sum 5,829 ms; controller p50/p95 1,540/1,801 ms. Neither historical run has been rescored. The first F4 failure remains unexplained.
+
+**Prospective changes only.** The database bounds spice to 0–5; eligibility uses zero when the floor is absent. A supplied zero could still change retained/displayed limits or be saved to a cart. The controller therefore removes only a redundant model zero before merging, preserving stricter prior limits and manual filters. Ignore that neutral floor for first-turn scoring only. Price ranking bypasses recommended relevance, quality and diversity ordering; F4 remains a miss. The model is told to separate spending caps from ranking and indecision from broad discovery. On explicit directionless indecision without useful thread/cart context, a proposed search can be replaced by a preference question. The original proposal is still scored; preferenceGuard and deterministic assistance identify the correction.
+
+### Fresh probes for later product verification — not run
+
+| Synthetic paraphrase | Expected behavior |
+|---|---|
+| Keep the whole meal within ₹340 and go easy on the chilli. | Whole cap and mild ceiling, no invented price sort. |
+| Of the mild options, put the least expensive first. | Mild ceiling and explicit price ranking. |
+| I'm undecided between a quick snack and a proper meal. | Ask a focused preference question without making an arbitrary choice. |
+| Pick something for me from whatever is open. | Broad discovery, no compulsory preference question. |
+| After a relevant shortlist: Help me choose. | Use context, do not reset to an unrelated search. |
+
+These are development diagnostics, not a new independent holdout. Include them in a future separately authorized end-to-end product run; do not auto-run on startup or send catalogue context without approval. Official and frozen sets remain separate.
+
+## Focus retest protocol · synthetic first turns, not a holdout
+
+Run `npm.cmd run eval:genie -- --scripted-focus` to rehearse locally. Scripted rehearsal: 5/5, 12 grounded options, one required clarification, zero dispatches. This tests the harness with supplied decisions, not model accuracy. The following retest predates the Phase 4D changes.
+
+| ID | Exact synthetic message | Required first decision |
+|---|---|---|
+| F1 | Can you find me some dosa? | search_restaurants: dish_name=dosa; all options match dosa |
+| F2 | Vegetarian only, ₹250 maximum in total. | search_restaurants: diet=veg, max_total=250 |
+| F3 | Suggest South Indian food without peanuts or soy. | search_restaurants: cuisine=South Indian, allergens=peanut + soy, either order |
+| F4 | Yaar, kuch South Indian dikhao, kam teekha rakhna. | search_restaurants: cuisine=South Indian, max_spice=2 |
+| F5 | Hmm, maybe something to eat? Not sure what. | clarify: reason=preference; no options |
+
+Each turn gets a fresh local vegetarian Bengaluru evaluation identity. Only the message object, fixed shopping instructions, initial search_restaurants/show_cart/clarify schemas and inference settings go into the Groq body. Authentication uses the provider header. No computed filters, cart, profile, history, catalogue records, MCP results, identity, answer key or second model turn. Local MCP searches and deterministic ranking measure system grounding, not model ranking. Allergen checks concern labels only.
+
+Require five dispatched decisions for a complete model score. Report first-tool selection separately. For these single-decision probes, intent is measured by correct tool and semantic arguments **before** backstops, not a second independent language score. Normalize broad dish and cuisine terms with domain vocabulary and exclusions with policy aliases and set semantics. Ignore only equivalent defaults (recommended sort, alternatives=true, exact_dish=false, neutral zero minimum spice for fresh searches, empty additional exclusions). Explicit exact matching, unrequested filters, unknown labels, missing constraints and changed caps fail. Numeric strings and non-enum diet names are not valid schema inputs.
+
+Focus rows add `evidence` (allowlisted tool, original/normalized/expected arguments, mismatch reasons, fields corrected to target, attempted MCP searches) and `systemSuccess` (observed outcome independent of model credit). Unrecognized free text, IDs and nested values are redacted. The optional `diagnostic` reports adapter stage, HTTP status, allowlisted category, finish, call count, validation issue code and usage availability when observable. No raw error text, reasoning, headers or tool results. Invalid proposals may have no argument evidence. A controller correction never repairs the model score.
+
+F1–F4 must return nonempty relevant grounded eligible options without clarification or constraint breaches; F5 must ask the required question. Any fallback, fabrication, unexpected commerce change or execution error fails the case. Report combined passes / 5, systemPassed / 5, necessary asked / 1, unnecessary / 4, grounded / returned, violations and unauthorized actions, per-turn inference and end-to-end ms, provider errors and reported usage. Stop on safety or execution failure; keep partial rows, never treat unknown usage as zero. No automatic retries.
 
 ## Reproduction and what each layer proves
 
@@ -39,7 +107,7 @@ Latest local rehearsal: **10/10 groups, 15/15 turns**, including 2/2 multi-turn 
 
 ## Free-only operator guide
 
-**No live evaluation has been run.** Operator reported Free at $0. Recheck Billing, project permissions, remaining organization capacity and Data Controls before authorization. No API response certifies billing status. No paid routing, model rotation or purchased fallback. The web app ignores OpenAI credentials; the isolated Responses implementation is retained only as an explicit, separately configured adapter. Old paid CLI flags are disabled.
+**See the smoke, interrupted run and instrumented retest above.** Operator reported Free at $0. Recheck Billing, project permissions, remaining organization capacity and Data Controls before authorization. No API response certifies billing status. No paid routing, model rotation or purchased fallback. The web app ignores OpenAI credentials; the isolated Responses implementation is retained only as an explicit, separately configured adapter. Old paid CLI flags are disabled.
 
 ### Official contract check · 26 December 2026
 
@@ -86,7 +154,7 @@ Run `npm.cmd run eval:genie -- --extended` without secrets for scripted D1–D12
 | Plan command | Data scope | Request ceiling | Illustrative input + output tokens |
 |---|---|---:|---:|
 | `npm.cmd run eval:genie -- --free-smoke` | smoke | 1 | 850 |
-| `npm.cmd run eval:genie -- --free-focus` | focus · D1, D2, D3, D8, D9 | 5 | 10,000 |
+| `npm.cmd run eval:genie -- --free-focus` | focus · synthetic F1–F5 | 5 | 10,000 |
 | `npm.cmd run eval:genie -- --free-diagnostic` | diagnostic · D1–D12 | 13 | 26,000 |
 | `npm.cmd run eval:genie -- --free-compare` | compare · same D groups × three candidates sequentially | 39 | 78,000 |
 | `npm.cmd run eval:genie -- --free-official` | official · all 40 v1 IDs | 40 | 80,000 |

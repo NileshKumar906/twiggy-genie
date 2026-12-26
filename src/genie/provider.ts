@@ -11,7 +11,11 @@ export const proposal = z.strictObject({
 });
 export type Proposal = z.infer<typeof proposal>;
 export type ToolDefinition = { name: string; description: string; parameters: object; schema?: z.ZodType };
+// Only the synthetic focus driver installs this observer. Never pass through provider text.
+export type Diagnostic = { stage: string; status?: number; category?: string; finish?: string;
+  calls?: number; usageAvailable: boolean; issue?: string };
 export type ModelRequest = {
+  diagnose?: (event: Diagnostic) => void;
   instructions: string;
   context: string;
   steps: { call: NonNullable<Proposal['call']>; result: string }[];
@@ -78,6 +82,11 @@ export async function readJSON(response: Response): Promise<unknown> {
     await response.body?.cancel();
     throw new ProviderFailure(response.status === 429 ? 'MODEL_RATE_LIMIT' : 'MODEL_UNAVAILABLE');
   }
+  return readBoundedJson(response);
+}
+
+export async function readBoundedJson(response: Response): Promise<unknown> {
+  if (!response.body) throw new ProviderFailure('MODEL_UNAVAILABLE');
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of response.body) {

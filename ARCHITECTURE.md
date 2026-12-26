@@ -124,7 +124,13 @@ flowchart LR
 
 [Migration 0004](migrations/0004_delegated_session.sql) links a delegated lease to its session. Bearer authentication rechecks the parent, and issuance rotates spent rows with a new digest. Existing external tokens have no parent. [Cart transactions](src/domain/cart.ts) compare optional MCP revisions under the owner lock and the selected unit price under catalogue locks. Genie requires these guards; legacy clients can omit them. The separate constraint and line transactions are not a single atomic batch.
 
-The [walkthrough](docs/PHASE4.md) covers limits, recovery and trade-offs. Browser streaming and distributed shopping threads remain future work. Sample intents are evaluation inputs, never branching rules.
+The [walkthrough](docs/PHASE4.md) covers limits, recovery and trade-offs. Browser progress is implemented locally; distributed shopping threads remain future work. Sample intents are evaluation inputs, never branching rules.
+
+## Phase 4D: one turn, two response formats
+
+The original JSON endpoint and authenticated POST /api/genie/stream share admission, delegated identity, [controller](src/genie/controller.ts), mandatory cart read, read/write guardrails and validated final reply. The [writer](src/genie/stream.ts) sends real operation transitions; the [browser helper](src/genie/browser.ts) reads a single bounded fetch stream. No token deltas, speculative tool calls, debug payloads or checkout capabilities. Provider decisions are validated as complete objects. The [frontend guide](docs/PHASE4.md#5-progressive-browser-turns-and-frontend-integration) documents framing, states and recovery.
+
+One owner can have one active turn in this process. Stream deduplication is owner-scoped and bounded; continuation consumption is session-scoped and precedes delegation. Disconnect, logout and shutdown interrupt the local request. Do not infer rollback from transport failure: a dispatched mutation can commit. Never automatically replay; inspect the authoritative cart. The trusted order endpoint remains a separate, non-streaming approval boundary. No database migration or second server is required. Replica coordination and real HTTPS ingress testing remain release work.
 
 ## Phase 4C boundaries
 

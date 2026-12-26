@@ -14,6 +14,13 @@ Use the recent query for follow-ups; preserve constraints. Include every request
 unsupported allergens. Do not infer labelled safety from a name. For allergies without a named
 exclusion clarify allergy. Diet, budget, spice 0-5 and ETA are filters. Mild: max_spice 2;
 teekha: min_spice 3. Use INR max_total for a whole budget, max_price for per item.
+Send only stated filters. Omit optional defaults; never invent a diet, sort or budget.
+Leave sort absent for ordinary discovery and budget caps. Sort by price only for an explicit
+cheaper/affordable ranking. Mild needs only a ceiling, not a minimum.
+If the user is undecided with no direction or torn between meal types, clarify preference.
+Broad requests to browse availability, see popular choices or be surprised are actionable.
+Use a broad dish_name unless the user requires the literal full name. Put all excluded labels
+in one allergens array, including exclusions joined by "or" or "aur". Kam teekha means mild.
 Use exact restaurant_name when named. No substitutes means alternatives=false. Use meal slots for
 combinations or multiples: two distinct dishes = two slots; two of one = one slot quantity 2.
 Never put dish_name at top level with meal. Affordable: sort price; fastest: eta.
@@ -205,6 +212,13 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
     }
     const { alternatives, ...query } = search.parse(args);
     if (!local) metrics.valid++;
+    // Keep the raw proposal measurable. Never turn a redundant model floor into a cart edit.
+    if (!local && query.min_spice === 0) delete query.min_spice;
+    if (!local && step === 0 && !state.lastQuery && !state.options.length && !state.pending && cart.empty
+      && !Object.keys(state.limits).length && undecided(message)) {
+      metrics.preferenceGuard = true;
+      return clarify('preference');
+    }
     if (declared.corrected) query.max_total = state.limits.max_total;
     const limits = combine(state.limits, wire.constraints.strip().parse(query));
     if (!limits) return clarify('change');
@@ -232,4 +246,14 @@ function questionsForMiss(result: Search) {
   return result.effective.unsupported_allergens.length
     ? 'These exclusions cannot be verified. ' + caution
     : 'Would you like another dish or restaurant with the same limits?';
+}
+
+// Deliberately narrow: do not turn an open invitation to browse into a questionnaire.
+function undecided(message: string) {
+  const text = message.toLowerCase().replaceAll('\u2019', "'").replace(/[.,!?]+/g, ' ').trim().replace(/\s+/g, ' ');
+  if (/\b(show|popular|recommend|surprise|available|nearby|affordable|cheapest|anything)\b/.test(text)) return false;
+  if (/\b(?:not sure|undecided|can't decide) (?:whether|between)\b.+\b(?:or|and)\b/.test(text)) return true;
+  const vague = text.replace(/\b(?:h+m+|maybe|please|just|something|some|food|to eat|for dinner|for lunch)\b/g, '')
+    .trim().replace(/\s+/g, ' ');
+  return /^(?:i (?:don't|do not) know what (?:i want|to eat)|help me (?:decide|choose)(?: what(?: to eat)?)?|(?:i'm |i am )?not sure(?: what(?: i want)?)?|i can't decide)$/.test(vague);
 }

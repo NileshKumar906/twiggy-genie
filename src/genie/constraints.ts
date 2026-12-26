@@ -77,7 +77,7 @@ export function interpret(message: string, previous: Limits, pending?: Question)
     else if (m[2] === 'each' || m[2] === 'per item') limits.max_price = Math.min(value, limits.max_price ?? value);
     else if (!m[2]) limits.max_total = Math.min(value, limits.max_total ?? value);
   }
-  for (const m of text.matchAll(/(?:₹\s*)?(\d{1,9})\s*(?:ke andar|ka budget|cart cap|total cap|max\b)/g))
+  for (const m of text.matchAll(/(?:₹\s*)?(\d{1,9})\s*(?:ke andar|ka budget|cart cap|total cap|max\b|maximum (?:in total|total|overall|for (?:the )?(?:order|cart))\b)/g))
     limits.max_total = Math.min(Number(m[1]), limits.max_total ?? Infinity);
   if (correction) limits.max_total = Number(correction[1]);
   // Only a literal, unambiguous total correction replaces a browsing cap.

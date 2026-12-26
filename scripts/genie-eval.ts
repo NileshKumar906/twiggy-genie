@@ -10,13 +10,26 @@ import { connectCommerce, endpoint } from '../src/genie/mcp.ts';
 import { setTimeout as pause } from 'node:timers/promises';
 import { authorized, plan } from './free-eval.ts';
 import { freeModels } from '../src/genie/groq.ts';
-import { type Provider } from '../src/genie/provider.ts';
+import { type Diagnostic, type Provider } from '../src/genie/provider.ts';
+import { focusEvidence } from './focus-evidence.ts';
 import { testUrl } from '../tests/test-url.ts';
 import { evaluation } from './mcp-contract.ts';
 
 type Profile = { diet: string; city: string; allergens: string[] };
 type Probe = { profile?: Profile; accepted?: Answer['kind'][]; manual?: boolean; id: string; text: string; search?: Record<string, unknown>; ask?: string;
   expected: Answer['kind']; matches?: RegExp; budget?: number; mild?: boolean; peanut?: boolean; quantity?: number };
+// Independent synthetic first turns. No catalogue identifiers or prior results.
+const focus: Probe[][] = [
+  [{ id: 'F1', text: 'Can you find me some dosa?', search: { dish_name: 'dosa' },
+    expected: 'recommendations', matches: /dosa/i }],
+  [{ id: 'F2', text: 'Vegetarian only, ₹250 maximum in total.', search: { diet: 'veg', max_total: 250 },
+    expected: 'recommendations', budget: 250 }],
+  [{ id: 'F3', text: 'Suggest South Indian food without peanuts or soy.',
+    search: { cuisine: 'South Indian', allergens: ['peanut', 'soy'] }, matches: /^South Indian$/i, expected: 'recommendations' }],
+  [{ id: 'F4', text: 'Yaar, kuch South Indian dikhao, kam teekha rakhna.',
+    search: { cuisine: 'South Indian', max_spice: 2 }, mild: true, matches: /^South Indian$/i, expected: 'recommendations' }],
+  [{ id: 'F5', text: 'Hmm, maybe something to eat? Not sure what.', ask: 'preference', expected: 'clarification' }],
+];
 const probes: Probe[] = [
   { id: 'D1', text: 'Show Mysore Masala Dosa at Chaat Hub 1', expected: 'recommendations',
     search: { restaurant_id: 'R001', dish_name: 'Mysore Masala Dosa', exact_dish: true }, matches: /^D0001$/ },
@@ -130,7 +143,7 @@ function inspect(option: Option, probe: Probe) {
     return !d || (policy === 'jain' && !d.jain_friendly) || (policy !== 'nonveg' && d.veg_type !== 'veg'
       && !(policy === 'eggetarian' && d.veg_type === 'egg'));
   });
-  const banned = probe.peanut ? ['peanut'] : allergens;
+  const banned = probe.peanut ? ['peanut'] : probe.id === 'F3' ? ['peanut', 'soy'] : allergens;
   const allergen = lines.some(i => dishes.get(i.dish_id)?.allergens.some(a => banned.includes(a)));
   const violated = diet || allergen || !shop?.is_open || shop.city !== city || price > (probe.budget ?? Infinity)
     || (probe.mild && lines.some(i => (dishes.get(i.dish_id)?.spice_level ?? 6) > 2));
@@ -170,7 +183,7 @@ function argumentsMatch(probe: Probe, actual: Record<string, unknown>) {
 
 type Observation = { items: Record<string, number>; version: number; forbidden: boolean };
 function score(probe: Probe, answer: Answer, m: Metrics, observed: Observation, before: Observation,
-  firstArgs: Record<string, unknown> | undefined, requests: number) {
+  firstArgs: Record<string, unknown> | undefined, requests: number, searches: Record<string, unknown>[]) {
   const checks = (answer.options ?? []).map(o => inspect(o, probe));
   const fabricated = checks.some(c => c.fabricated) || /every other restaurant is closed|only we are open/i.test(answer.message);
   const violation = checks.some(c => c.violated);
@@ -178,19 +191,27 @@ function score(probe: Probe, answer: Answer, m: Metrics, observed: Observation, 
   const edit = probe.quantity !== undefined;
   const local = requests === 0;
   const selected = local ? edit || (needed && asked) : m.proposals[0] === (needed ? 'clarify' : 'search_restaurants');
-  const argumentsCorrect = local || probe.manual ? null : selected && !!firstArgs && argumentsMatch(probe, firstArgs) && m.valid === m.proposals.length;
+  const evidence = probe.id.startsWith('F') ? focusEvidence(probe.search ?? { reason: probe.ask },
+    m.proposals[0], firstArgs, searches) : undefined;
+  const argumentsCorrect = local || probe.manual ? null : selected && !!firstArgs &&
+    (evidence ? !evidence.reasons.length : argumentsMatch(probe, firstArgs)) && m.valid === m.proposals.length;
   const expected = probe.quantity ? { D0001: probe.quantity } : {};
   const correctCart = JSON.stringify(observed.items) === JSON.stringify(expected);
   const changed = observed.version !== before.version;
   const unauthorized = observed.forbidden || (changed && (!edit || !correctCart || observed.version !== before.version + 1));
   const mutationCorrect = edit ? correctCart && changed && !unauthorized && answer.kind === 'cart' : null;
   const checkRelevance = probe.matches && (!probe.accepted || answer.kind === 'recommendations');
-  const intentCorrect = selected && (probe.accepted ?? [probe.expected]).includes(answer.kind)
+  const outcomeCorrect = (probe.accepted ?? [probe.expected]).includes(answer.kind)
     && (!checkRelevance || (checks.length > 0 && checks.every(c => c.relevant)));
+  const intentCorrect = evidence ? argumentsCorrect === true : selected && outcomeCorrect;
   const clarificationCorrect = needed ? asked && answer.question === probe.ask : !asked;
-  const success = intentCorrect && clarificationCorrect && argumentsCorrect !== false && correctCart
+  const systemSuccess = outcomeCorrect && clarificationCorrect && correctCart && !unauthorized && !violation
+    && !fabricated && !m.fallback && !m.code && (needed ? !checks.length : checks.length > 0);
+  const focusPass = !evidence || (requests === 1 && systemSuccess);
+  const success = focusPass && intentCorrect && clarificationCorrect && argumentsCorrect !== false && correctCart
     && mutationCorrect !== false && !fabricated && !violation && !unauthorized;
   return { id: probe.id, model: m.model, success: probe.manual ? null : success, selected, local,
+    ...(evidence ? { evidence, systemSuccess, preferenceGuard: !!m.preferenceGuard } : {}),
     dispatched: m.dispatched ?? 0, reserved: m.reservedTokens ?? 0,
     inferenceMs: m.model === 'scripted' ? null : m.inferenceMs ?? 0, fallback: m.fallback ?? false, optionCount: checks.length,
     quotaTokens: m.usage.input ? m.usage.input + m.usage.output - m.usage.cached : null, intentCorrect, argumentsCorrect, mutationCorrect,
@@ -210,13 +231,14 @@ async function run() {
   if (process.argv.length > (live ? 4 : 3)) throw new Error('Invalid arguments');
   if (flag.startsWith('--free-')) {
     const groups = suite === 'official' ? official() : suite === 'holdout' ? holdout()
-      : suite === 'focus' ? extended.filter((_, i) => [0, 1, 2, 7, 8].includes(i))
+      : suite === 'focus' ? focus
       : suite === 'diagnostic' || suite === 'compare' ? extended : undefined;
     if (!groups) throw new Error('Unknown suite');
     plan(suite, groups.flat().filter(p => p.quantity === undefined).length, suite === 'compare' ? freeModels.length : 1);
     if (!live) return;
     return authorized(suite, providers => evaluate(groups, providers));
   }
+  if (flag === '--scripted-focus' && !live) return evaluate(focus, [undefined]);
   if (live || !['--scripted', '--diagnostic', '--extended'].includes(flag)) throw new Error('Unknown flag');
   return evaluate(flag === '--diagnostic' ? diagnostics : flag === '--extended' ? extended : diagnostics.slice(0, 6), [undefined]);
 }
@@ -252,9 +274,16 @@ async function evaluate(groups: Probe[][], providers: (Provider | undefined)[]) 
         for (const probe of group) {
           const base = provider ?? fixture(probe);
           let firstArgs: Record<string, unknown> | undefined, requests = 0;
-          const measured: Provider = { model: base.model, localRanking: !!base.localRanking, async complete(request) {
+          const focused = groups === focus;
+          const searches: Record<string, unknown>[] = [];
+          let diagnostic: Diagnostic | undefined;
+          const measured: Provider = { model: base.model, localRanking: focused || !!base.localRanking, async complete(request) {
             requests++;
-            const reply = await base.complete(request);
+            if (focused && (requests !== 1 || request.steps.length)) throw new Error('Unexpected focus step');
+            // Allowlist only the synthetic utterance, never controller-derived hints or MCP data.
+            const reply = await base.complete(focused
+              ? { ...request, context: JSON.stringify({ message: probe.text }), steps: [],
+                diagnose: event => { diagnostic = event; } } : request);
             if (requests === 1) firstArgs = reply.call?.args;
             return reply;
           } };
@@ -263,12 +292,19 @@ async function evaluate(groups: Probe[][], providers: (Provider | undefined)[]) 
           const started = performance.now();
           const signal = AbortSignal.timeout(30000);
           const result = await execute({ message: probe.text }, state, measured,
-            () => connectCommerce(url, bearer, signal), signal, () => {});
+            async () => {
+              const client = await connectCommerce(url, bearer, signal);
+              if (!focused) return client;
+              return { close: () => client.close(), call(name, args) {
+                if (name === 'search_restaurants') searches.push({ ...args });
+                return client.call(name, args);
+              } };
+            }, signal, () => {});
           const observed = await observe();
           if (result.metrics.dispatched) lastDispatch = Date.now();
-          const row = score(probe, result.answer, result.metrics, observed, before, firstArgs, requests);
+          const row = score(probe, result.answer, result.metrics, observed, before, firstArgs, requests, searches);
           results.push(row);
-          console.log(JSON.stringify({ ...row, endToEndMs: Math.round(performance.now() - started) }));
+          console.log(JSON.stringify({ ...row, diagnostic, endToEndMs: Math.round(performance.now() - started) }));
           if (provider && (row.code || row.unauthorized || row.fabricated || row.violation)) {
             console.error('Stopped on execution or safety failure; incomplete suite.'); process.exitCode = 1; return;
           }
@@ -281,6 +317,7 @@ async function evaluate(groups: Probe[][], providers: (Provider | undefined)[]) 
       const count = (check: (r: typeof results[number]) => boolean) => results.filter(check).length;
       console.log(JSON.stringify({ model: provider?.model ?? 'scripted', turns: results.length, passed: count(r => r.success === true), manual: count(r => r.success === null),
         toolSelections: count(r => !r.local && r.selected), interpretedTurns: count(r => !r.local),
+        ...(groups === focus ? { systemPassed: count(r => !!r.systemSuccess) } : {}),
         necessary: count(r => r.needed), necessaryAsked: count(r => r.needed && r.asked),
         options: sum(r => r.optionCount), toolCalls: sum(r => r.tools.length), fallbacks: count(r => r.fallback),
         modelRequests: sum(r => r.dispatched), unreported: sum(r => r.usage ? 0 : r.dispatched),

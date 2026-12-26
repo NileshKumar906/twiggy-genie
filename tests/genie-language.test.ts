@@ -5,6 +5,10 @@ import type { ModelRequest, Proposal } from '../src/genie/provider.ts';
 import { interpret } from '../src/genie/constraints.ts';
 
 const steps: Proposal[] = [];
+test('postfixed total maximum is a backstop, not a per-item cap', () => {
+  expect(interpret('veg, ₹360 maximum in total', {})).toMatchObject({ limits: { diet: 'veg', max_total: 360 } });
+  expect(interpret('₹360 maximum per item', {})).not.toMatchObject({ limits: { max_total: 360 } });
+});
 const seen: ModelRequest[] = [];
 const { a } = shop({ model: 'language-fixture', async complete(request) {
   seen.push(request);

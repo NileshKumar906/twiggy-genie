@@ -151,7 +151,8 @@ export function createApp(env: NodeJS.ProcessEnv, provider?: Provider,
     }
   };
   app.use(onError);
-  return { app, db, host, port, close: async () => {
+  return { app, db, host, port, stopGenie: genie.shutdown, close: async () => {
+    genie.shutdown();
     try { await mcp.close(); } finally { await db.$client.end(); }
   } };
 }

@@ -1,6 +1,6 @@
-# Twiggy Genie · Phase 4C (local)
+# Twiggy Genie · Phase 4D (local)
 
-**The hosted service remains Phase 3.1**, accepted on 25 December 2026 for simulated commerce over public HTTPS. This checkout adds opt-in Groq Free interpretation and an authenticated, model-independent checkout API, not a React frontend. No live model score or availability guarantee.
+**The hosted service remains Phase 3.1**, accepted on 25 December 2026 for simulated commerce over public HTTPS. This checkout adds opt-in Groq Free interpretation and an authenticated, model-independent checkout API, not a React frontend. The [browser streaming guide](docs/PHASE4.md#5-progressive-browser-turns-and-frontend-integration) covers authenticated progress, cancellation and the typed client. See the [five-case live development result](docs/GENIE-EVAL.md#instrumented-groq-free-retest--before-4d), not an availability or generalization guarantee.
 
 [Production evidence and open release checks](docs/ACCEPTANCE.md) · [Railway runbook](docs/RAILWAY.md) · [Architecture](ARCHITECTURE.md) · [AI use](AI_USAGE.md) · [Genie walkthrough](docs/PHASE4.md)
 

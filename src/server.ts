@@ -2,7 +2,7 @@ import { createApp } from './app.ts';
 import { ConfigError } from './config/env.ts';
 
 function start() {
-  const { app, host, port, close } = createApp(process.env);
+  const { app, host, port, close, stopGenie } = createApp(process.env);
   const server = app.listen(port, host);
   server.once('listening', () => {
     console.log(`Twiggy Genie listening on ${host}:${port}`);
@@ -16,6 +16,7 @@ function start() {
   function shutdown() {
     if (stopping) return;
     stopping = true;
+    stopGenie();
     // Drain active requests, but don't wait indefinitely on a stalled socket.
     const deadline = setTimeout(() => server.closeAllConnections(), 5000);
     deadline.unref();

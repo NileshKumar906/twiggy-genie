@@ -69,3 +69,58 @@ test('rate-limit headers reach durable accounting, no retries or raw errors; in-
   }));
   await expect(slow.complete({ ...request, signal: AbortSignal.timeout(30) })).rejects.toThrow('MODEL_TIMEOUT');
 });
+
+test('evaluation diagnostics isolate HTTP causes without reflecting error bodies or retrying', async () => {
+  for (const [status, code, category] of [[400, 'tool_use_failed', 'tool_use_failed'],
+    [400, 'unsupported_parameter', 'unsupported_parameter'], [429, 'rate_limit_exceeded', 'rate_limit_exceeded'],
+    [503, 'private', 'other']] as const) {
+    const diagnose = vi.fn();
+    const send = vi.fn(async () => Response.json({ error: { code, message: 'private', failed_generation: 'private' } }, { status }));
+    await expect(groq(env, reserve, send).complete({ ...request, diagnose }))
+      .rejects.toThrow(status === 429 ? 'MODEL_RATE_LIMIT' : 'MODEL_UNAVAILABLE');
+    expect(diagnose).toHaveBeenCalledWith({ status, category, stage: 'http', usageAvailable: false });
+    expect(send).toHaveBeenCalledTimes(1);
+  }
+});
+
+test('bounded diagnostics distinguish missing data, finish, envelope, transport, settlement and tool failures', async () => {
+  const badArg = (args: string) => payload([{ ...fn, function: { ...fn.function, arguments: args } }]);
+  const cases: [string, () => Promise<Response>][] = [
+    ['transport', async () => { throw new Error('private'); }],
+    ['missing_body', async () => new Response(null)],
+    ['malformed_json', async () => new Response('{private')],
+    ['missing_usage', async () => Response.json({ choices: [] })],
+    ['invalid_usage', async () => Response.json({ usage: {} })],
+    ['missing_tool', async () => Response.json(payload([]))],
+    ['response_schema', async () => Response.json(payload([fn, fn]))],
+    ['response_schema', async () => Response.json(payload([fn], 'private'))],
+    ['unexpected_finish', async () => Response.json(payload([fn], 'stop'))],
+    ['unknown_tool', async () => Response.json(payload([{ ...fn, function: { ...fn.function, name: 'private' } }]))],
+    ['argument_json', async () => Response.json(badArg('{private'))],
+    ['argument_schema', async () => Response.json(badArg('{"private":1}'))],
+    ['settlement', async () => Response.json(payload())],
+  ];
+  for (const [stage, send] of cases) {
+    const diagnose = vi.fn();
+    const fail: Reserve = async () => async () => { throw new Error('private'); };
+    await expect(groq(env, stage === 'settlement' ? fail : reserve, send).complete({ ...request, diagnose })).rejects.toThrow(/^MODEL_/);
+    expect(diagnose).toHaveBeenCalledWith(expect.objectContaining({ stage }));
+    expect(JSON.stringify(diagnose.mock.calls)).not.toMatch(/private|fixture-only/);
+  }
+});
+
+test('success, refusal, length, cancellation and deadline remain distinct', async () => {
+  for (const [finish, stage] of [['tool_calls', 'ok'], ['length', 'incomplete'], ['content_filter', 'refused']] as const) {
+    const diagnose = vi.fn();
+    await groq(env, reserve, async () => Response.json(payload([fn], finish))).complete({ ...request, diagnose });
+    expect(diagnose).toHaveBeenCalledWith({ stage, status: 200, calls: 1, finish, usageAvailable: true });
+  }
+  const diagnose = vi.fn();
+  const provider = groq(env, reserve, async (_, init) => new Promise((_, reject) => {
+    init!.signal!.addEventListener('abort', () => reject(new Error('private')));
+  }));
+  for (const [signal, stage] of [[AbortSignal.abort(), 'cancelled'], [AbortSignal.timeout(30), 'timeout']] as const) {
+    await expect(provider.complete({ ...request, signal, diagnose })).rejects.toThrow('MODEL_TIMEOUT');
+    expect(diagnose).toHaveBeenLastCalledWith(expect.objectContaining({ stage }));
+  }
+});

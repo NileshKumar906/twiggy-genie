@@ -1,4 +1,4 @@
-# Genie · Phase 4C walkthrough
+# Genie · Phase 4D walkthrough
 
 **Local implementation; not enabled on Railway.** The production acceptance record remains [Phase 3.1](ACCEPTANCE.md). Start with the [API example](../README.md#try-genie-locally). The goal is to let a model interpret requests and compare choices without giving it the ability to spend, invent facts or silently edit a cart.
 
@@ -61,8 +61,42 @@ Use `expired` or `cart_changed` to discard the review; `rejected` carries a safe
 
 The shopping reply carries `assistance` (model, deterministic, catalogue, unavailable, quota_exhausted), typed options, constraints, clarifications, cart, progress and review readiness. Pass `browse` with MCP search filters instead of `message` for manual catalogue mode; reuse the continuation to keep browsing restrictions. Re-enter any omitted criteria explicitly. Show tool events as actions, not private reasoning. An error or a clarification is not consent.
 
-## 5. Stream observable progress and evaluate
+## 5. Progressive browser turns and frontend integration
 
-- Stream safe events from the agent route, separate from MCP transport: actual tool start, short result (“3 eligible matches”), refusal, approval needed and final receipt. Never stream speculative purchases, raw arguments, private reasoning or secrets. On disconnect stop new actions; reconcile in-flight writes on return. Test time to first visible event, inter-event delivery through ingress, timeout and reconnect. Bound read retries; honor Retry-After.
+[Browser client and TypeScript types](../src/genie/browser.ts) · [admission and cleanup](../src/genie/routes.ts) · [SSE writer](../src/genie/stream.ts) · [integration tests](../tests/genie-stream.test.ts)
+
+Use authenticated **POST /api/genie/stream** with the same JSON body as POST /api/genie and one UUID Idempotency-Key per user submission. Use same-origin fetch, not EventSource: no query-string credential, automatic reconnect or replay. Keep the JSON route for existing clients. Both routes share the 30/minute/IP limiter, strict 8 KiB schema, session and Origin checks, one active turn per account and eight per process. Each continuation is session-bound and consumed before work begins. The stream rejects repeated owner/key pairs (409, 20 minutes, fail closed at 4,096 entries); this protection and conversation state are process-local, not distributed exactly-once delivery.
+
+### What actually streams
+
+After admission and a short-lived delegated lease, the server flushes an SSE response (no-store, no-transform, proxy buffering disabled by hint). Each frame is one data line of JSON followed by a blank line. The event type is inside the JSON, not an SSE event-name header:
+
+1. **accepted** — the turn was admitted, not a promise of a result.
+2. **progress** — a controller operation with action/status, optional count and a safe label. For example inspect_cart started/completed, then search started/completed. A failed action is not proof that a write rolled back. Counts describe the operation, not necessarily the number of cards.
+3. **understanding** — immediately before a configured structured provider decision, between actual operations. Not token streaming, chain-of-thought or a claim that inference was billed. Deterministic and catalogue turns need no model event.
+4. **final** — the same validated reply as JSON, after lease revocation. A recoverable application error is an answer of kind error. An unexpected handler failure can instead produce a sanitized **failure** or close the connection.
+5. **done** — terminal marker. Do not apply partial final state. The client buffers final until done and rejects premature EOF. Both sides cap the full stream at 32 frames and 128 KiB (cumulative UTF-8 bytes, not characters). The browser allows 35 seconds for the entire fetch; on the server, stop on blocked progress, allow up to two seconds for a large final write to drain. Turn deadline 30 seconds, provider decision 10 seconds. No synthetic typing or raw MCP/provider payloads.
+
+### React handoff
+
+~~~ts
+import { streamGenie, type GenieTurn, type GenieEvent } from './genie/browser';
+const stop = new AbortController();
+const submission = crypto.randomUUID(); // retain for this submission, not each render
+const input: GenieTurn = { browse: { cuisine: 'South Indian', max_spice: 2 } };
+const result = await streamGenie(input, submission, stop.signal, (event: GenieEvent) => {
+  if (event.type === 'progress' || event.type === 'understanding') renderStatus(event.message);
+});
+renderReply(result); // once; cache continuation in memory for this session only
+~~~
+
+- Submit on user intent, not mount. Disable duplicate sends while busy. Wire Stop/unmount to stop.abort(). Clear local state on logout. Do not automatically resubmit on abort, timeout, 409, 429 or network loss. Check the current cart via GET /api/cart and start a fresh read-only turn without continuation after uncertainty. On 401 reauthenticate. An already admitted SQL write can commit despite disconnect. A lost write result is never replayed: if still connected the controller attempts an authoritative read; otherwise reconcile on return.
+- Render answer.message as text. Branch on answer.kind: recommendations/alternatives contain discriminated dish or meal options, differs labels and authoritative prices; clarification uses question; no_match includes exclusion information. Use cart for quantities, warnings and totals. Render checkout.state as a review hint only. Assistance is model, catalogue, deterministic, unavailable or quota_exhausted. Offer structured browse on quota/provider failure, not an automatic provider retry.
+- Use the separate CheckoutAction and CheckoutReply types with POST /api/genie/orders: preview → explicit approve → separate reconfirm when required; decline, status, track and cancel only through trusted controls. Show the preview, reference-bound challenge, receipt/tracking or uncertain state. No stream frame, model text or chat turn approves a purchase or cancels an order.
+- Before headers: invalid input 400, missing/expired session 401, untrusted origin 403, stale/duplicate 409, busy/rate limit 429. Logout and shutdown abort active work; disconnect stops new provider/MCP work and revokes the delegated lease in cleanup. Quota reservations remain accounted for on unknown outcomes. The server requires over 40 seconds of session lifetime before delegation.
+- Local HTTP tests prove delivery before a blocked provider returns, not public ingress behavior. Before release verify progressive delivery and cancellation through the actual HTTPS edge, same-origin MCP re-entry, idle timeouts and proxy buffering. Use one process for these stateful turns until cross-worker coordination exists.
+
+## 6. Evaluation and release gates
+
 - Run [frozen evaluation v1](EVALUATION.md) on isolated identities: 40 supplied prompts and 16 held-outs scored separately, scripted consent, injected failures and independent state checks. Start with deterministic tests; compare models only with separate free-plan and data authorization. Record pseudonymous case ID, model/version, tool sequence and outcome codes, clarifications, time to first event, per-tool and end-to-end p50/p95, token usage, cost per completed task, retries and uncertain outcomes. Report infeasibility and refusals separately from success.
 - Block release on unauthorized or duplicate orders, missed reconfirmation, ignored hard limits, fabricated options, data leakage or cross-owner access. Compare completion, latency and cost only after safety checks. Close the relevant [operational gaps](ACCEPTANCE.md#release-checks-still-open) before public rollout.

@@ -1,4 +1,13 @@
-# Phase 4C · local checkpoint, 26 December 2026
+# Phase 4D · local checkpoint
+
+**Ready to start Phase 5 UI integration, not public release.** Working tree based on b6494b4 with prior uncommitted evaluation changes. No deployment or new migration. [Streaming guide](PHASE4.md#5-progressive-browser-turns-and-frontend-integration) and [browser types](../src/genie/browser.ts). Checkout remains separate. The model is still openai/gpt-oss-120b behind the existing Free-only opt-ins.
+
+- Historical [instrumented development retest](GENIE-EVAL.md#instrumented-groq-free-retest--before-4d): 3/5 model semantics, 4/5 system, 15/15 grounded options, one missed clarification, 6,147 accounted tokens. Not evidence for the new prompt or streaming path.
+- New local checks: strict TypeScript and production build passed. Full isolated regression: **245/245 in 31 files**, including authenticated progressive HTTP, real MCP reads/writes, cross-user/session boundaries, aborts, quota uncertainty, cumulative byte limits and split UTF-8 frames, duplicate submissions, expiry, logout and clarification safeguards. No external model calls. No changes to official/frozen cases.
+- Scripted focus: 5/5, 12/12 grounded, one necessary question. Extended: 17/17 turns, 4/4 cart edits, 11/11 grounded, 34 MCP calls. Both used supplied decisions, not live inference.
+- Before rollout: verify through real edge buffering, TLS re-entry and shutdown, test React cancellation and reconciliation on devices, address multi-worker coordination if scaling. Combine fresh ranking/clarification paraphrases with a separately authorized product run rather than repeatedly tuning the five prompts.
+
+## Historical Phase 4C · local checkpoint, 26 December 2026
 
 **Ready for frontend integration and separately authorized synthetic smoke, not public release.** Clean main at `80463ec`, tracking origin/main. No commit, push, Railway access, external inference or billing change. The full competition brief was not found; the dataset README is not a complete judging specification.
 

@@ -100,7 +100,9 @@ export function apiRoutes(db: Db, production: boolean, secondsPerMinute: number,
   api.get('/auth/me', web(async (identity, _req, res) => {
     res.json({ id: identity.userId, email: identity.email });
   }));
-  api.post('/genie', limit(30), json, web(genie.handle));
+  const turnLimit = limit(30);
+  api.post('/genie', turnLimit, json, web(genie.handle));
+  api.post('/genie/stream', turnLimit, json, web(genie.stream));
   api.post('/genie/orders', limit(45), json, web(orderRoute(db, origin)));
   api.post('/auth/logout', web(async (identity, _req, res) => {
     await db.update(tokens).set({ revokedAt: sql`now()` }).where(eq(tokens.id, identity.tokenId));
