@@ -1,0 +1,71 @@
+import { expect, test, vi } from 'vitest';
+import { z } from 'zod';
+import { groq, type Reserve } from '../src/genie/groq.ts';
+import type { ModelRequest } from '../src/genie/provider.ts';
+
+const env = { GENIE_MODE: 'free-only', GENIE_FREE_VERIFIED: 'yes', GENIE_GROQ_API_KEY: 'fixture-only-value' };
+const schema = z.strictObject({ dish: z.string() });
+const request: ModelRequest = { instructions: 'system', context: 'data', steps: [],
+  tools: [{ name: 'find', description: 'search', parameters: z.toJSONSchema(schema), schema }],
+  signal: new AbortController().signal };
+const fn = { id: 'one', type: 'function', function: { name: 'find', arguments: '{"dish":"soup"}' } };
+const payload = (calls: unknown[] = [fn], finish_reason = 'tool_calls') => ({
+  choices: [{ finish_reason, message: { role: 'assistant', reasoning: 'private', tool_calls: calls } }],
+  usage: { prompt_tokens: 100, completion_tokens: 24, total_tokens: 124,
+    prompt_tokens_details: { cached_tokens: 8 }, completion_tokens_details: { reasoning_tokens: 12 } },
+});
+const reserve: Reserve = async () => async () => {};
+
+test('pinned Groq local tools, correlated history, private reasoning and actual usage', async () => {
+  const settle = vi.fn(async () => {});
+  const send = vi.fn<typeof fetch>(async () => Response.json(payload()));
+  const p = groq(env, async () => settle, send);
+  const first = await p.complete(request);
+  expect(first).toEqual({ finish: 'tool', call: { id: 'one', name: 'find', args: { dish: 'soup' } },
+    usage: { input: 100, cached: 8, output: 24, reasoning: 12 } });
+  expect(settle).toHaveBeenCalledWith(expect.any(Response), first.usage);
+  await expect(p.complete({ ...request, steps: [{ call: first.call!, result: 'verified' }] })).rejects.toThrow('MODEL_INVALID');
+  const [url, init] = send.mock.calls[1]!;
+  expect(url).toBe('https://api.groq.com/openai/v1/chat/completions');
+  expect(init?.redirect).toBe('error');
+  expect(String(init?.body)).not.toMatch(/private|fixture-only/);
+  expect(JSON.parse(String(init?.body))).toMatchObject({ model: 'openai/gpt-oss-120b', max_completion_tokens: 600,
+    parallel_tool_calls: false, tool_choice: 'required', messages: [{}, {}, { tool_calls: [fn] },
+      { role: 'tool', tool_call_id: 'one', content: 'verified' }] });
+});
+
+test('reject unknown functions, ambiguous calls, wrong shapes, malformed or oversized responses without reflecting data', async () => {
+  for (const body of [payload([]), payload([fn, fn]), ...[{ arguments: '{' }, { arguments: '{"dish":1}' },
+    { name: 'place_order' }].map(f => payload([{ ...fn, function: { ...fn.function, ...f } }]))]) {
+    await expect(groq(env, reserve, async () => Response.json(body)).complete(request))
+      .rejects.toMatchObject({ message: 'MODEL_INVALID', usage: { output: 24 } });
+  }
+  for (const raw of ['private', 'x'.repeat(65537)])
+    await expect(groq(env, reserve, async () => new Response(raw)).complete(request)).rejects.toThrow(/^MODEL_INVALID$/);
+  for (const [reason, finish] of [['length', 'incomplete'], ['content_filter', 'refused']] as const)
+    expect((await groq(env, reserve, async () => Response.json(payload([], reason))).complete(request)).finish).toBe(finish);
+});
+
+test('opt in and supported model required; no credential-only, paid or unreserved calls', async () => {
+  const send = vi.fn<typeof fetch>();
+  for (const patch of [{ GENIE_MODE: '' }, { GENIE_MODEL: 'gpt-5.4' }, { GENIE_FREE_VERIFIED: '' }, { GENIE_GROQ_API_KEY: '' }])
+    expect(() => groq({ ...env, ...patch }, reserve, send)).toThrow(/free-only/);
+  const p = groq(env, async () => { throw new Error('private'); }, send);
+  await expect(p.complete(request)).rejects.toThrow(/^MODEL_UNAVAILABLE$/);
+  await expect(p.complete({ ...request, context: 'ø'.repeat(4000) })).rejects.toThrow('MODEL_LIMIT');
+  await expect(p.complete({ ...request, signal: AbortSignal.abort() })).rejects.toThrow('MODEL_TIMEOUT');
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('rate-limit headers reach durable accounting, no retries or raw errors; in-flight deadline cancels fetch', async () => {
+  const settle = vi.fn(async () => {});
+  const response = new Response('private', { status: 429, headers: { 'retry-after': '31' } });
+  const send = vi.fn(async () => response);
+  await expect(groq(env, async () => settle, send).complete(request)).rejects.toThrow(/^MODEL_RATE_LIMIT$/);
+  expect(settle).toHaveBeenCalledWith(response, undefined);
+  expect(send).toHaveBeenCalledTimes(1);
+  const slow = groq(env, reserve, async (_, init) => new Promise((_, reject) => {
+    init!.signal!.addEventListener('abort', () => reject(new Error('private')));
+  }));
+  await expect(slow.complete({ ...request, signal: AbortSignal.timeout(30) })).rejects.toThrow('MODEL_TIMEOUT');
+});

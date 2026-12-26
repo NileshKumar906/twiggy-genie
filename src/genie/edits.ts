@@ -17,6 +17,7 @@ function selection(option?: Option) {
 // Only whole user utterances can authorize edits. Never parse a model or tool string here.
 export function command(input: Turn, state: Conversation): Edit | 'ambiguous' | 'intent' | undefined {
   if ('edit' in input) return input.edit;
+  if ('browse' in input) return;
   const text = input.message.toLowerCase().replace(/[.!]$/, '').replace(/\s+/g, ' ')
     .replace(/^(?:please|actually|bhai),? /, '');
   const cart = state.cart?.items ?? [];
@@ -27,7 +28,7 @@ export function command(input: Turn, state: Conversation): Edit | 'ambiguous' | 
     const dish_id = selection(state.previous);
     return dish_id ? { action: 'add', dish_id, quantity: 1, previous: true } : 'ambiguous';
   }
-  const add = /^add (?:(one|two|three|four|five|six|seven|eight|nine|[1-9]\d?) (?:of )?)?(?:the )?(first|second|third|this|that|those|these|d\d{4})(?: one| option)?(?: to (?:my )?cart)?$/.exec(text);
+  const add = /^add (?:(one|two|three|four|five|six|seven|eight|nine|[1-9]\d?) (?:of )?)?(?:the )?(first|second|third|this|that|those|these|d\d{4})(?: one| option| (?:displayed )?dish)?(?: to (?:my )?cart)?$/.exec(text);
   if (add) {
     const target = add[2]!;
     const index = ordinal(target);

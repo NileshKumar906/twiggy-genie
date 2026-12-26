@@ -53,3 +53,7 @@ The [checkpoint](docs/CHECKPOINT.md) records the clean baseline, sandbox issue, 
 ## Phase 4B.1 · focused local audit
 
 Codex reproduced stale edits with two authenticated clients and a delegated bearer surviving logout without worker cleanup. It added guarded transactions, session binding, bounded conversational commands and constraint checks, provider fixtures, spending reservations and the [comparison driver](scripts/genie-eval.ts). Official OpenAI documentation was checked for Responses, reasoning replay and candidate rates. All inference was scripted or mocked. No live comparison, deployment or holdout scoring.
+
+## Phase 4C · local engineering
+
+Codex reviewed the supplied instructions, repository, official inputs and Groq's public model, local tool, rate-limit, API, error and privacy documentation. It implemented the free-only adapter, PostgreSQL accounting, evaluation gates, deterministic catalogue path and human-event order controller. It added disposable PostgreSQL/SDK integration tests, simulated transport losses and mocked provider fixtures. No live inference, private key, billing operation, official content upload, deployment, production database change or model ranking. Scripted proposals are supplied answers. Programmatic approval tests verify enforcement, not human behavior. Review the [walkthrough](docs/PHASE4.md), [evidence](docs/CHECKPOINT.md) and [operator gates](docs/GENIE-EVAL.md) before enabling anything.

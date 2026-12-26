@@ -45,7 +45,12 @@ export async function seed(db: Db) {
 
 // Stop admitting batches at the wall-clock budget; a final in-progress transaction may finish.
 export async function cleanupRun(db: Db, maxBatches = 20, budgetMs = 45000) {
+  if (budgetMs <= 0 || maxBatches <= 0) return { removed: 0, batches: 0 };
   const deadline = performance.now() + Math.min(budgetMs, 45000);
+  await db.$client.query(`DELETE FROM genie_approvals WHERE id IN (
+    SELECT id FROM genie_approvals WHERE created_at < now() - interval '24 hours' ORDER BY created_at LIMIT 5000)`);
+  await db.$client.query(`DELETE FROM groq_reservations WHERE
+    greatest(created_at, settled_at, blocked_until, requests_reset, tokens_reset) < now() - interval '25 hours'`);
   let removed = 0, batches = 0;
   while (batches < Math.min(maxBatches, 20) && performance.now() < deadline) {
     const result = await cleanup(db);

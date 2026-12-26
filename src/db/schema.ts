@@ -135,3 +135,18 @@ export const orderItems = pgTable('order_items', {
   primaryKey({ columns: [t.orderId, t.dishId] }),
   check('order_amounts', sql`${t.quantity} > 0 AND ${t.unitPrice} > 0`),
 ]);
+
+export const inference = pgTable('groq_reservations', {
+  id: id(), model: text().notNull(), createdAt: created(), tokens: integer().notNull(),
+  settledAt: time('settled_at'), blockedUntil: time('blocked_until'),
+  requestsLeft: integer('requests_left'), requestsReset: time('requests_reset'),
+  tokensLeft: integer('tokens_left'), tokensReset: time('tokens_reset'),
+}, t => [check('reserved_positive', sql`${t.tokens} > 0`)]);
+
+// Only references and claim times. The immutable summary and challenge already live on the proof.
+export const approvals = pgTable('genie_approvals', {
+  id: id(), sessionId: uuid('session_id').notNull().references(() => tokens.id, { onDelete: 'cascade' }),
+  proofId: uuid('proof_id').notNull().unique().references(() => confirmations.id, { onDelete: 'cascade' }),
+  firstAt: time('first_at'), secondId: uuid('second_id').unique(), secondAt: time('second_at'),
+  createdAt: created(),
+}, t => [index('approval_age').on(t.createdAt)]);

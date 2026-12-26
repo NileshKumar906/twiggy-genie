@@ -14,18 +14,21 @@ const contracts = {
   swap_cart_item: [wire.swap, wire.cart],
   update_order_constraints: [wire.revision, wire.cart],
 } as const;
+const checkoutContracts = {
+  preview_order: [wire.empty, wire.preview], place_order: [wire.place, wire.placement],
+  track_order: [wire.orderId.partial(), wire.tracking], cancel_order: [wire.orderId, wire.tracking],
+} as const;
 export type Tool = keyof typeof contracts;
 export type Cart = z.infer<typeof wire.cart>;
 export type Search = z.infer<typeof wire.results>;
 export type Limits = z.infer<typeof wire.constraints>;
-type Output<K extends Tool> = z.output<(typeof contracts)[K][1]>;
-const expected = Object.entries(contracts).map(([name, [input, output]]) => ({
-  name, input: z.toJSONSchema(input, { io: 'input' }), output: z.toJSONSchema(output),
-}));
+type Definitions = typeof contracts & typeof checkoutContracts;
+type Output<K extends keyof Definitions> = z.output<Definitions[K][1]>;
 const refusal = z.object({ code: z.enum(['PROFILE_REQUIRED', 'NOT_FOUND', 'CART_CONFLICT', 'CART_CHANGED',
   'INVALID_CONSTRAINT', 'DIET_CONFLICT', 'UNSUPPORTED_ALLERGEN', 'ALLERGEN_CONFLICT',
   'RESTAURANT_CLOSED', 'OUT_OF_DELIVERY_AREA', 'QUANTITY_INVALID', 'ITEM_LIMIT',
-  'ORDER_LIMIT', 'ETA_LIMIT', 'SPICE_LIMIT']) });
+  'ORDER_LIMIT', 'ETA_LIMIT', 'SPICE_LIMIT', 'CART_EMPTY', 'CHECKOUT_CHANGED', 'CONFIRMATION_EXPIRED',
+  'CONFIRMATION_REVOKED', 'CONFIRMATION_USED', 'ALREADY_CANCELLED', 'CANCELLATION_CLOSED']) });
 
 export class CommerceFailure extends Error {
   constructor(code: z.infer<typeof refusal>['code'] | 'MCP_AUTH' | 'MCP_UNAVAILABLE' | 'MCP_CONTRACT') {
@@ -33,10 +36,12 @@ export class CommerceFailure extends Error {
   }
 }
 
-export interface Commerce {
-  call<K extends Tool>(name: K, input: z.input<(typeof contracts)[K][0]>): Promise<Output<K>>;
+interface Channel<T extends keyof Definitions> {
+  call<K extends T>(name: K, input: z.input<Definitions[K][0]>): Promise<Output<K>>;
   close(): Promise<void>;
 }
+export type Commerce = Channel<Tool>;
+export type OrderChannel = Channel<keyof typeof checkoutContracts>;
 
 // The caller supplies only the validated application origin or the actual local listener port.
 export function endpoint(origin: URL | undefined, port: number | undefined) {
@@ -47,6 +52,18 @@ export function endpoint(origin: URL | undefined, port: number | undefined) {
 
 export async function connectCommerce(url: URL, bearer: string, signal: AbortSignal,
   era: 'modern' | 'legacy' = 'modern'): Promise<Commerce> {
+  return connectChannel(url, bearer, signal, era, contracts);
+}
+
+export function connectOrders(url: URL, bearer: string, signal: AbortSignal): Promise<OrderChannel> {
+  return connectChannel(url, bearer, signal, 'modern', checkoutContracts);
+}
+
+async function connectChannel(url: URL, bearer: string, signal: AbortSignal, era: 'modern' | 'legacy',
+  allowed: typeof contracts | typeof checkoutContracts): Promise<Channel<keyof Definitions>> {
+  const expected = Object.entries(allowed).map(([name, [input, output]]) => ({
+    name, input: z.toJSONSchema(input, { io: 'input' }), output: z.toJSONSchema(output),
+  }));
   const client = new Client({ name: 'twiggy-controller', version: '1.0.0' }, {
     versionNegotiation: { mode: era === 'modern' ? { pin: '2026-07-28' } : 'legacy' },
   });
@@ -85,10 +102,10 @@ export async function connectCommerce(url: URL, bearer: string, signal: AbortSig
   }
   return {
     close: () => client.close(),
-    async call<K extends Tool>(name: K, input: z.input<(typeof contracts)[K][0]>) {
+    async call<K extends keyof Definitions>(name: K, input: z.input<Definitions[K][0]>) {
       signal.throwIfAborted();
-      if (!Object.hasOwn(contracts, name)) throw new CommerceFailure('MCP_CONTRACT');
-      const [request, response] = contracts[name];
+      if (!Object.hasOwn(allowed, name)) throw new CommerceFailure('MCP_CONTRACT');
+      const [request, response] = (allowed as Partial<Definitions>)[name]!;
       const args = request.safeParse(input);
       if (!args.success) throw new CommerceFailure('MCP_CONTRACT');
       const result = await client.callTool({ name, arguments: args.data }, options)

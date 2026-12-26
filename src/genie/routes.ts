@@ -6,12 +6,14 @@ import { logFailure } from '../log.ts';
 import { execute } from './controller.ts';
 import { fresh, reply, turn, type Conversation, type Metrics, type progress } from './contracts.ts';
 import { connectCommerce, endpoint } from './mcp.ts';
-import type { Provider } from './provider.ts';
+import { ProviderFailure, type Provider } from './provider.ts';
+
+const offline: Provider = { model: 'off', async complete() { throw new ProviderFailure('MODEL_UNAVAILABLE'); } };
 
 type Delegate = (identity: Identity) => Promise<{ token: string; revoke(): Promise<void> } | undefined>;
 type Thread = { revision: string; state: Conversation; until: number };
 
-export function genieRoutes(provider: Provider | undefined, origin: URL | undefined, delegate: Delegate,
+export function genieRoutes(select: (userId: string) => Provider | undefined, origin: URL | undefined, delegate: Delegate,
   record: (metrics: Metrics) => void = metrics => console.info(JSON.stringify({ event: 'genie', ...metrics }))) {
   const threads = new Map<string, Thread>();
   const active = new Map<string, { session: string; abort: AbortController }>();
@@ -22,8 +24,8 @@ export function genieRoutes(provider: Provider | undefined, origin: URL | undefi
   }
   async function handle(identity: Identity, req: Request, res: Response) {
     const input = turn.parse(req.body);
-    if (!provider) { res.status(503).json({ error: 'GENIE_DISABLED' }); return; }
     const { userId, tokenId } = identity;
+    const provider = select(userId) ?? offline;
     if (active.has(userId) || active.size >= 8) {
       res.set('Retry-After', '2').status(429).json({ error: 'GENIE_BUSY' }); return;
     }
@@ -57,7 +59,10 @@ export function genieRoutes(provider: Provider | undefined, origin: URL | undefi
       if (abort.signal.aborted) { res.status(401).json({ error: 'SESSION_EXPIRED' }); return; }
       const revision = randomUUID();
       const output = reply.parse({ answer, cart, continuation: revision, progress: events,
-        checkout: { state: 'unavailable' } });
+        assistance: metrics.code === 'MODEL_RATE_LIMIT' ? 'quota_exhausted'
+          : metrics.code?.startsWith('MODEL_') ? 'unavailable' : metrics.fallback ? 'catalogue'
+          : metrics.decisions ? 'model' : 'deterministic',
+        checkout: { state: !cart ? 'unknown' : cart.empty ? 'empty' : cart.reasons.length ? 'blocked' : 'review' } });
       if (threads.size >= 512) threads.delete(threads.keys().next().value!);
       threads.set(tokenId, { state, revision, until: Date.now() + 20 * 60000 });
       res.json(output);

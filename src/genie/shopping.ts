@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import * as wire from '../mcp/schemas.ts';
-import { clarify, question, type Answer, type Conversation, type Metrics, type Option } from './contracts.ts';
+import { clarify, question, sensitive, type Answer, type Conversation, type Metrics, type Option } from './contracts.ts';
 import { combine, interpret } from './constraints.ts';
 import { CommerceFailure, type Cart, type Commerce, type Search } from './mcp.ts';
 import { proposal, ProviderFailure, type Provider, type ModelRequest } from './provider.ts';
@@ -30,7 +30,7 @@ const present = z.strictObject({ choices: z.array(z.int().min(1).max(5)).min(1).
 const ask = z.strictObject({ reason: question.exclude(['cart']) });
 function tool(name: string, description: string, schema: z.ZodType) {
   const { $schema: _, ...parameters } = z.toJSONSchema(schema, { io: 'input' });
-  return { name, description, parameters };
+  return { name, description, parameters, schema };
 }
 const clarification = tool('clarify', 'Ask one targeted question or explain an unsupported action.', ask);
 const initial = [tool('search_restaurants', 'Search eligible dishes or new meal combinations in the saved city.', search),
@@ -111,6 +111,8 @@ async function optionsFor(call: Commerce['call'], r: Search, alternatives: boole
 }
 
 async function complete(provider: Provider, request: ModelRequest, metrics: Metrics) {
+  const start = performance.now();
+  metrics.decisions = (metrics.decisions ?? 0) + 1;
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(10000)]);
   signal.throwIfAborted();
   let abort!: () => void;
@@ -119,13 +121,17 @@ async function complete(provider: Provider, request: ModelRequest, metrics: Metr
     signal.addEventListener('abort', abort, { once: true });
   });
   try {
-    const raw = await Promise.race([provider.complete({ ...request, signal }), timeout]);
+    const raw = await Promise.race([provider.complete({ ...request, signal, onDispatch(tokens) {
+      metrics.dispatched = (metrics.dispatched ?? 0) + 1;
+      metrics.reservedTokens = (metrics.reservedTokens ?? 0) + tokens;
+    } }), timeout]);
     const result = proposal.safeParse(raw);
     if (!result.success) throw new ProviderFailure('MODEL_INVALID');
     const { usage, finish, call } = result.data;
     metrics.usage.input += usage.input;
     metrics.usage.output += usage.output;
     metrics.usage.cached += usage.cached;
+    if (usage.reasoning !== undefined) metrics.usage.reasoning = (metrics.usage.reasoning ?? 0) + usage.reasoning;
     if (finish !== 'tool' || !call) throw new ProviderFailure(finish === 'incomplete' ? 'MODEL_LIMIT' : 'MODEL_INVALID');
     return call;
   } catch (error) {
@@ -133,34 +139,49 @@ async function complete(provider: Provider, request: ModelRequest, metrics: Metr
       metrics.usage.input += error.usage.input;
       metrics.usage.output += error.usage.output;
       metrics.usage.cached += error.usage.cached;
+      if (error.usage.reasoning !== undefined)
+        metrics.usage.reasoning = (metrics.usage.reasoning ?? 0) + error.usage.reasoning;
     }
     throw error instanceof ProviderFailure ? error : new ProviderFailure('MODEL_UNAVAILABLE');
-  } finally { signal.removeEventListener('abort', abort); }
+  } finally {
+    metrics.inferenceMs = (metrics.inferenceMs ?? 0) + Math.round(performance.now() - start);
+    signal.removeEventListener('abort', abort);
+  }
 }
 
 export async function browse(provider: Provider, call: Commerce['call'], state: Conversation, cart: Cart,
-  message: string, signal: AbortSignal, metrics: Metrics): Promise<Answer> {
-  const declared = interpret(message, state.limits, state.pending);
+  message: string, signal: AbortSignal, metrics: Metrics, filtersOnly?: object): Promise<Answer> {
+  if (filtersOnly && state.pending === 'allergy' && !wire.constraints.strip().parse(filtersOnly).allergens?.length)
+    return clarify('allergy');
+  const declared = interpret(message, state.limits, filtersOnly ? undefined : state.pending);
   if ('question' in declared) {
     if (declared.limits) state.limits = declared.limits;
     return clarify(declared.question);
   }
   state.limits = declared.limits;
-  const context = JSON.stringify({ history: state.history, pending: state.pending,
-    previous: state.options.map(summary), filters: state.lastQuery, limits: state.limits,
-    preferences: cart.effective, cart: cart.items.map(({ dish_id, name, quantity }) => ({ dish_id, name, quantity })),
+  const context = JSON.stringify({ history: state.history.slice(-2).map(({ user }) => ({ user })), pending: state.pending,
+    previous: state.options.map(o => o.type === 'dish' ? { dish: o.dish.name, price: o.dish.price,
+      restaurant: o.restaurant.name } : { items: o.meal.items.map(i => i.name), total: o.meal.total }),
+    filters: state.lastQuery, limits: state.limits,
+    preferences: { ...cart.effective, unsupported_allergens: cart.effective.unsupported_allergens.length },
+    cart: cart.items.map(({ dish_id, quantity }) => ({ dish_id, quantity })),
     total: cart.total, message });
   const steps: ModelRequest['steps'] = [];
+  if (!filtersOnly && sensitive.test(context)) throw new ProviderFailure('MODEL_UNAVAILABLE');
   let choices: Option[] = [];
   let result: Search | undefined;
   for (let step = 0; step < 2; step++) {
     const tools = step === 0 ? initial : selection;
-    const action = await complete(provider, { context, instructions, steps, signal, tools }, metrics);
+    const local = filtersOnly !== undefined || (step === 1 && provider.localRanking);
+    const action = local ? (step === 0
+      ? { id: 'filters', name: 'search_restaurants', args: { ...filtersOnly } }
+      : { id: 'rank', name: 'present', args: { choices: choices.slice(0, 3).map((_, i) => i + 1) } })
+      : await complete(provider, { context, instructions, steps, signal, tools }, metrics);
     signal.throwIfAborted();
     const { name, args } = action;
     const allowed = tools.some(t => t.name === name);
-    metrics.proposals.push(allowed ? name : 'rejected');
-    if (steps.some(s => s.call.id === action.id || s.call.name === name)) throw new ProviderFailure('MODEL_LIMIT');
+    if (!local) metrics.proposals.push(allowed ? name : 'rejected');
+    if (!local && steps.some(s => s.call.id === action.id || s.call.name === name)) throw new ProviderFailure('MODEL_LIMIT');
     if (!allowed) throw new ProviderFailure('MODEL_INVALID');
     if (name === 'clarify') {
       const { reason } = ask.parse(args);
@@ -176,14 +197,14 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
       const { choices: indices } = present.parse(args);
       if (new Set(indices).size !== indices.length || indices.some(i => i > choices.length))
         throw new ProviderFailure('MODEL_INVALID');
-      metrics.valid++;
+      if (!local) metrics.valid++;
       const options = indices.map(i => choices[i - 1]!);
       return { kind: options[0]!.differs ? 'alternatives' : 'recommendations', options,
         message: describe(options, result), constraints: result.effective, excluded: result.excluded,
         closed: result.unavailable, retained: result.retained, mealStatus: result.meal_status };
     }
     const { alternatives, ...query } = search.parse(args);
-    metrics.valid++;
+    if (!local) metrics.valid++;
     if (declared.corrected) query.max_total = state.limits.max_total;
     const limits = combine(state.limits, wire.constraints.strip().parse(query));
     if (!limits) return clarify('change');
@@ -201,7 +222,7 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
     if (!choices.length) return { kind: 'no_match', message: explain(result, false) + ' ' + questionsForMiss(result),
       constraints: result.effective, excluded: result.excluded, retained: result.retained,
       closed: result.unavailable, mealStatus: result.meal_status, question: 'change' };
-    steps.push({ call: action, result: JSON.stringify({ options: choices.map((o, i) => ({ number: i + 1, ...summary(o) })),
+    if (!filtersOnly && !provider.localRanking) steps.push({ call: action, result: JSON.stringify({ options: choices.map((o, i) => ({ number: i + 1, ...summary(o) })),
       retained: result.retained, mealStatus: result.meal_status }) });
   }
   throw new ProviderFailure('MODEL_LIMIT');

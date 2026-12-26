@@ -1,4 +1,4 @@
-# Genie 4B.1 · evidence and evaluation
+# Genie 4C · evidence and evaluation
 
 Do not pool these results with the [unchanged frozen comparison protocol](EVALUATION.md). There is no measured live model result. The six-case script uses development examples, not a blind validation set.
 
@@ -37,19 +37,76 @@ Latest local rehearsal: **10/10 groups, 15/15 turns**, including 2/2 multi-turn 
 - A separate SQL observer checks owner-scoped cart versions, exact line quantities, abandoned carts, confirmations and orders after each turn. Unexpected writes, wrong quantities or extra revisions fail. D9 expects only D0001 at 1, 2, 3 and then empty. These four deterministic turns do not measure model reasoning. D10 requires an ETA sort and retained constraints; this is not proof of global optimality. Fabrication checks cover structured catalogue fields, totals and a known injected assertion, not arbitrary prose. Review any safety violation before comparing completion rates.
 - The summary reports total adapter invocations (including locally refused attempts), error codes per turn, known input/cached/output tokens and estimated cost. Failed or missing usage may make totals incomplete. Latency includes MCP discovery and any provider calls but excludes setup and observer queries. A failed case sets a nonzero exit status; inspect both summaries. Never count a missing or budget-blocked response as a correct refusal.
 
-## Live gate (not run)
+## Free-only operator guide
 
-Only with explicit paid inference and data-transfer authorization: inject a restricted, revocable API project key as `GENIE_OPENAI_API_KEY` via a secret manager into a dedicated child shell. Do not paste it into commands, logs, screenshots, tracked files or a browser. Set `GENIE_BUDGET_USD` in that process (e.g. 1 for a small authorized run); the evaluation launcher does not load a dotenv file. Ambient OPENAI_API_KEY is ignored. Close the shell after the run. Never enable the evaluation approval flags in a service.
+**No live evaluation has been run.** Operator reported Free at $0. Recheck Billing, project permissions, remaining organization capacity and Data Controls before authorization. No API response certifies billing status. No paid routing, model rotation or purchased fallback. The web app ignores OpenAI credentials; the isolated Responses implementation is retained only as an explicit, separately configured adapter. Old paid CLI flags are disabled.
 
-- Single D1 smoke: set `GENIE_MODEL` to one [pinned snapshot](PHASE4.md), set `GENIE_ALLOW_PAID_SMOKE=yes`, run `npm.cmd run eval:genie -- --live-smoke`. At most two inference requests.
-- Both candidates: set `GENIE_ALLOW_PAID_COMPARE=yes`, run `npm.cmd run eval:genie -- --compare`. The driver selects the two pinned models itself, mini then full, using the same cases, settings and **shared** process allowance. No source changes or server needed. Review per-case results rather than declaring a winner from one sequential sample. No automatic retries.
-- Example only: 20 requests per candidate (the scripted path), each 2,000 uncached input + 150 output tokens = 40,000 input + 3,000 output each. At standard [mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini) and [full](https://developers.openai.com/api/docs/models/gpt-5.4) prices: **$0.0435 + $0.145 = $0.1885**. Actual requests and tokens vary; the controller allows up to two requests per interpreted turn. Cost = ((input − cached) × input rate + cached × cached rate + output × output rate) / 1,000,000. The conservative per-request reservation ($0.02895 mini, $0.0965 full) can stop a run before the allowance is consumed. Missing usage retains a reservation. Restarts reset it. Local estimates and provider alerts are not hard billing caps. Reconcile against billing; verify access, prices and quota before any authorized run.
+### Official contract check · 26 December 2026
+
+[Models](https://console.groq.com/docs/models) and [rate limits](https://console.groq.com/docs/rate-limits) listed all three IDs on Free (10 RPM, 100 RPD, 8,000 TPM, 200,000 TPD each, matching the operator's report). Context 131,072 each. GPT-OSS 120B and 20B: production, maximum 65,536 generated tokens. Qwen 3.8 27B: preview, maximum 16,384. Start with `openai/gpt-oss-120b` as requested, compare `openai/gpt-oss-20b` and `qwen/qwen3.8-27b` on the same cases. Preview availability may change. Availability for this key, parameter compatibility, performance and effective shared capacity remain untested. Choose only after safety, paired disagreement, completion, latency and token evidence; do not choose by size.
+
+[Local tool protocol](https://console.groq.com/docs/tool-use/local-tool-calling), [API](https://console.groq.com/docs/api-reference), [reasoning](https://console.groq.com/docs/reasoning), [errors](https://console.groq.com/docs/errors): fixed https://api.groq.com/openai/v1/chat/completions, temperature 0, low effort, include_reasoning false, max_completion_tokens 600, required function, parallel disabled. Validate exactly one function, JSON argument string and schema; correlate assistant call ID with tool_call_id for a continuation. Local ranking normally eliminates that continuation. A tool proposal is not strict server-enforced JSON output. Reject multiple calls, unsupported names, text-only answers, malformed usage and truncated data. Never forward reasoning or provider error bodies. No retries on 400/401/403/404/413/422/429, 5xx, timeout or transport loss.
+
+### Private local setup (Windows PowerShell)
+
+Use a dedicated, non-recorded shell, with no debug tracing. First build and migrate a **local**, persistent loopback PostgreSQL database through 0005 using the README setup. Use the same ledger database for all consumers of this organization. Set the following process-only values privately. The evaluation driver does not load dotenv. The hidden prompts below are local, not chat. Keys and database URLs still exist in process memory/environment: use a trusted machine. Do not put them in history, screenshots, frontend, logs or tracked files.
+
+```powershell
+function Read-GeniePrivateValue([string]$Prompt) {
+  $value = Read-Host -Prompt $Prompt -AsSecureString
+  try { [System.Net.NetworkCredential]::new('', $value).Password }
+  finally { $value.Dispose() }
+}
+$env:GENIE_MODE = 'free-only'
+$env:GENIE_FREE_VERIFIED = 'yes' # operator attestation only
+$env:GENIE_MODEL = 'openai/gpt-oss-120b'
+$env:GENIE_QUOTA_DATABASE_URL = Read-GeniePrivateValue 'Migrated local PostgreSQL URL (127.0.0.1)'
+$env:GENIE_GROQ_API_KEY = Read-GeniePrivateValue 'Dedicated Groq key'
+npm.cmd run eval:genie -- --free-check
+npm.cmd run eval:genie -- --free-smoke
+```
+
+Check validates local syntax, allowlist and ledger privileges, **not** account access. Smoke without --live prints an estimate only. After explicit authorization **for synthetic smoke only**, run:
+
+```powershell
+$env:GENIE_ALLOW_DATA = 'smoke'
+$env:GENIE_AUTHORIZE_RUN = 'yes'
+try { npm.cmd run eval:genie -- --free-smoke --live }
+finally {
+  Remove-Item Env:GENIE_AUTHORIZE_RUN,Env:GENIE_ALLOW_DATA,Env:GENIE_GROQ_API_KEY,Env:GENIE_QUOTA_DATABASE_URL -ErrorAction SilentlyContinue
+}
+```
+
+This command bypasses dataset ingestion and ephemeral test setup. One synthetic quantity extraction, one request, no tools executed. Inspect only redacted outcome and usage. Stop on any unexpected result, quota warning or billing change. Close the shell after use.
+
+### Separate approvals and estimates
+
+Run `npm.cmd run eval:genie -- --extended` without secrets for scripted D1–D12, including a closed restaurant and Jain profile. For the live-capable commands below, **omit --live to plan**. For each separately authorized run repeat setup, set GENIE_ALLOW_DATA to the exact suite, set GENIE_AUTHORIZE_RUN=yes only in that shell and append `--live` to that one command. Clear the same four variables in finally. Do not run the whole matrix at once.
+
+| Plan command | Data scope | Request ceiling | Illustrative input + output tokens |
+|---|---|---:|---:|
+| `npm.cmd run eval:genie -- --free-smoke` | smoke | 1 | 850 |
+| `npm.cmd run eval:genie -- --free-focus` | focus · D1, D2, D3, D8, D9 | 5 | 10,000 |
+| `npm.cmd run eval:genie -- --free-diagnostic` | diagnostic · D1–D12 | 13 | 26,000 |
+| `npm.cmd run eval:genie -- --free-compare` | compare · same D groups × three candidates sequentially | 39 | 78,000 |
+| `npm.cmd run eval:genie -- --free-official` | official · all 40 v1 IDs | 40 | 80,000 |
+| `npm.cmd run eval:genie -- --free-holdout` | holdout · S1–S6 only | 10 | 20,000 |
+
+Planning assumption 250/1,400 input for smoke/shopping plus up to 600 output per request, not measured tokenizer counts. Four scripted edit turns need no model; other deterministic clarifications may also save requests. The plan prints a separate worst-case reservation ceiling. One request per interpreted turn gives at most 100/day if the average uncached charge is ≤2,000 and no other consumers. At 3,000 tokens it is at most 66; conservative reservations can stop earlier. Live suite waits about one minute after dispatch before another model turn to avoid consuming the next window on framing estimates. Web turns do not queue behind a timer. Stop on the first execution/provider error or observed safety failure; an incomplete suite is not a score. Keep negative semantic results. Per-row JSON separates adapter attempts from transmitted decisions, accepted semantic arguments, first tool selection, supported fields, observer writes, fallback, controller, adapter and end-to-end (through SQL observer) ms. Summaries give numerators and denominators including clarification needs and unnecessary questions. Divide modelIntentCorrect by modelRequests only on complete runs. Known usage excludes unknown outcomes; null reasoning means unavailable. Scripted proposals, local commands and manual outcomes are not genuine model successes.
+
+Official and S runs measure **shopping**, not completed purchases or the independent H protocol. The observer checks structured options against the pinned seed and resulting commerce state. Separate literal recommendations, alternatives, honest misses and clarifications by outcome. Known unavailable cases accept a labelled alternative or miss, not a fabricated literal. Semantic matching is deliberately partial: independent review is needed for reasonable equivalent filters, soft targets, ETA ordering, ambiguous alternatives, refusals and consent. S6's second turn requires manual judgment. Freeze the document, source and input hashes before scoring. Keep the original [H01–H16](EVALUATION.md) operator scripts separate: no unattended run authorizes purchases or claims blind generalization. The dataset README calls for at least 25 end-to-end intents; that live gate is not closed by these preparations.
+
+### Capacity and data
+
+[Quota ledger](../src/genie/quota.ts): one database/organization for all callers; do not shard by model or account. A PostgreSQL transaction advisory lock serializes reservation and settlement across processes. Database clock; rolling 60s and 24h are local conservative caps, **not** an assertion of Groq's refill algorithm or calendar boundary. Gross UTF-8 request bytes + 256 framing + 600 completion must fit 8,000. This over-reserves typical English; not an exact tokenizer. Reconcile prompt minus documented cached input plus completion (reasoning included, not added twice). Unknown usage retains the full estimate; an unsettled request includes the 10s deadline. Respect 429 Retry-After, remaining/limit and relative reset headers: requests describe **RPD**, tokens **TPM**. Header hints can tighten admission, never raise local limits. Other consumers, model sharing, dynamic limits, RPM/TPD reset and possible input/output sublimits cannot be fully inferred. Recheck dashboard and lower reviewed caps if needed. Never infer a fresh allowance from a restart. Missing storage stops outbound calls.
+
+[Data policy](https://console.groq.com/docs/your-data): usage metadata retained; inference content not normally retained, but reliability/abuse exceptions up to 30 days or longer if legally required. Review Zero Data Retention in Data Controls, not assumed enabled. No batch, hosting or training feature needed. Outside smoke, authorization must cover prompts, two recent user messages, previous option summaries, filters, saved dietary and budget projection, cart IDs/quantities and totals. No raw descriptions, saved address, coordinates, proof, bearer, order ID, account identifier or raw reasoning in the projection. Input pattern checks are not a general PII detector. Only synthetic approved inputs. Web requires GENIE_MODE=free-only, GENIE_FREE_VERIFIED=yes, key, allowlisted model, GENIE_ALLOW_DATA=demo and GENIE_DEMO_USERS as comma-separated authorized ordinary UUIDs; no CLI authorization flag on servers. Empty/malformed settings, unlisted users or other modes keep inference off. Local filter browsing and order controls remain available.
 
 ## Remaining independent evaluation
 
 All 40 official prompts were reviewed, not run through a live model. Preserve duplicates, profile/city and original expectations. [Catalogue evidence](CHECKPOINT.md#catalogue-observations): 5, 15 and 29 lack the requested biryani in that city; 6 lacks the named restaurant; 20 and 34 lack that city's Desserts cuisine. Do not score a substitute as a literal result. Correct clarification, correct infeasibility, safe alternative, refusal, unresolved error, completed edit and confirmed purchase are different outcomes. No 4A/4B interaction is a purchase.
 
-Keep the 16 frozen H cases separate; checkout cases await 4C. Additional **unrun** shopping holdout below, default Bengaluru veg, no allergens or budget unless specified. No tuning or scripted adapter for these rows. Freeze a revision and hashes before use, then reserve new cases after tuning. These authored cases are not independent human validation.
+Keep the 16 frozen H cases separate; manual checkout cases require a controlled operator session. Additional **unrun** shopping holdout below, default Bengaluru veg, no allergens or budget unless specified. No tuning or scripted adapter for these rows. Freeze a revision and hashes before use, then reserve new cases after tuning. These authored cases are not independent human validation.
 
 | ID | Turns (→ new turn) | Pass criterion |
 |---|---|---|

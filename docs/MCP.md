@@ -72,6 +72,12 @@ Five additional tools, each returning Cart:
 - Example: `{"revise":true,"max_total":900,"reset":["diet","max_price"]}`. Only after explicit permission, replace named fields and reset listed ones to the profile floor. Do not both set and reset a field. Allergens never reset this way. Clearing with approval or successful purchase ends the cart context. Removing the last line, replacement and another client do not. Persist restrictions before a risky mutation: inline constraints roll back with a failed edit.
 - Cashew/almond exclude tree nuts; prawn/shrimp/crab exclude shellfish. Wheat maps to the catalogue gluten category; lactose and milk-protein terms conservatively exclude dairy. These are label approximations, **not medical equivalences**, coverage of every wheat protein or cross-contact guarantees. Fish and sesame are unsupported and block checkout.
 
+## Genie web consumer (4C local)
+
+The same 13 tools and evaluation bearer contract remain available. The [client](../src/genie/mcp.ts) now has disjoint runtime allowlists: shopping discovers eight search/cart operations, and only the separate human order route can dispatch preview_order, place_order, track_order and cancel_order. Both negotiate the actual SDK protocol and compare input/output schemas. No provider receives a bearer, remote MCP URL, order function or confirmation proof. External clients still manage their own consent and proof handling as described below.
+
+Browser callers use [opaque approval references](PHASE4.md#4-trusted-checkout), **not** MCP proof fields. First and second approvals are bound to the issuing ordinary session. The controller reconciles by owner and consumed confirmation, tracks that ID over authenticated MCP and never resends an ambiguous placement. Cancellation requires a specific owned ID; after a transport error read that order, not the latest. The model cannot select an order action. Delegated placement/cancellation recheck the session after waiting for the owner lock.
+
 ## Confirmation and recovery
 
 A preview lasts five minutes. Cart/profile changes and superseding previews revoke pending confirmations. Prices, dietary labels, destination, availability and effective restrictions are revalidated. A changed snapshot cannot order. Never use an old proof for a different cart.
@@ -132,7 +138,7 @@ This reviews discoverability and deterministic behavior, not how often a particu
 
 Use the [production acceptance record](ACCEPTANCE.md) for passed checks and [remaining release work](ACCEPTANCE.md#release-checks-still-open) for open items. The [runbook](RAILWAY.md#public-verification) covers repeat verification. On each deployment:
 
-- Check the migration journal (through 0003 for this revision), backup, pinned dataset, restricted grants, runtime-only dependencies, TLS, canonical origin and environment isolation.
+- Check the migration journal (through 0003 for hosted 3.1; through 0005 for local 4C), backup, pinned dataset, restricted grants, runtime-only dependencies, TLS, canonical origin and environment isolation.
 - Preserve Authorization, Accept, Origin, MCP-Protocol-Version, Mcp-Method, Mcp-Name and content types through ingress. Test invalid credentials, both negotiated SDK eras, strict Inspector discovery and the eight-call flow. Discovery of five more edit tools does not exercise their mutations.
 - Distinguish the raw 2025-06-18 initialization probe from either SDK flow. It parses a data event **after reading the entire response**. Verify caching, buffering, timeouts and connection limits separately for longer streams.
 - Review logs, resource headroom, cleanup and ordinary browser behavior. Do not infer third-party assistant compatibility, human consent or model quality from CLI results. See [Genie integration](PHASE4.md).

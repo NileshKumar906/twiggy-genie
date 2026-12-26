@@ -41,7 +41,17 @@ test('real PostgreSQL canonical enum, clean and populated legacy upgrade', async
       await pool.query(`INSERT INTO orders(user_id,cart_id,confirmation_id,status,total,destination,eta_minutes,cancelled_at)
         VALUES ($1,$2,$3,$4,100,'{}',20,$5)`, [user,cart,confirmation,status,status === 'cancelled' ? new Date() : null]);
     }
+    // Stop at the previously deployed schema before applying both additive migrations.
+    const deployed = JSON.parse(readFileSync('migrations/meta/_journal.json', 'utf8'));
+    deployed.entries = deployed.entries.slice(0, 4);
+    writeFileSync(join(prefix, 'meta/_journal.json'), JSON.stringify(deployed));
+    for (const { tag } of deployed.entries.slice(2))
+      copyFileSync('migrations/' + tag + '.sql', join(prefix, tag + '.sql'));
+    await migrate(db, { migrationsFolder: prefix });
+    expect((await pool.query('SELECT count(*)::int AS n FROM orders')).rows[0].n).toBe(5);
     await migrateDatabase(db);
+    await migrateDatabase(db);
+    await pool.query('SELECT parent_session_id, second_id, requests_reset FROM tokens, genie_approvals, groq_reservations LIMIT 0');
     expect((await pool.query(enumSql)).rows.map(r => r.label)).toEqual(labels);
     expect((await pool.query('SELECT status FROM orders ORDER BY status')).rows.map(r => r.status))
       .toEqual(labels.filter(label => label !== 'ACCEPTED'));

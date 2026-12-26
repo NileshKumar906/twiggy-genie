@@ -6,19 +6,22 @@ const id = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 export const proposal = z.strictObject({
   finish: z.enum(['tool', 'incomplete', 'refused']),
   call: z.strictObject({ id, name: id, args: z.record(z.string(), z.unknown()) }).optional(),
-  usage: z.strictObject({ input: count, cached: count, output: count }).refine(u => u.cached <= u.input),
+  usage: z.strictObject({ input: count, cached: count, output: count, reasoning: count.optional() })
+    .refine(u => u.cached <= u.input && (u.reasoning ?? 0) <= u.output),
 });
 export type Proposal = z.infer<typeof proposal>;
-export type ToolDefinition = { name: string; description: string; parameters: object };
+export type ToolDefinition = { name: string; description: string; parameters: object; schema?: z.ZodType };
 export type ModelRequest = {
   instructions: string;
   context: string;
   steps: { call: NonNullable<Proposal['call']>; result: string }[];
   tools: ToolDefinition[];
   signal: AbortSignal;
+  onDispatch?: (reservedTokens: number) => void;
 };
 export interface Provider {
   model: string;
+  localRanking?: boolean;
   complete(request: ModelRequest): Promise<Proposal>;
   // Optional capability. Never send unchecked partial arguments or model prose to the UI.
   stream?: (request: ModelRequest, onDelta: (delta: string) => void) => Promise<Proposal>;
@@ -70,7 +73,7 @@ const envelope = z.object({
 const action = z.object({ type: z.literal('function_call'), status: z.literal('completed'),
   call_id: id, name: id, arguments: z.string().max(4096) });
 
-async function readResponse(response: Response) {
+export async function readJSON(response: Response): Promise<unknown> {
   if (!response.ok || !response.body) {
     await response.body?.cancel();
     throw new ProviderFailure(response.status === 429 ? 'MODEL_RATE_LIMIT' : 'MODEL_UNAVAILABLE');
@@ -82,13 +85,14 @@ async function readResponse(response: Response) {
     if (size > 65536) throw new ProviderFailure('MODEL_INVALID');
     chunks.push(Buffer.from(chunk));
   }
-  return envelope.parse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
 }
 
 const reasoning = z.object({ type: z.literal('reasoning'), id, summary: z.array(z.never()).max(0),
   encrypted_content: z.string().min(1).max(20000) });
 export function configuredProvider(env: NodeJS.ProcessEnv, send: typeof fetch = fetch,
   sharedLimit?: ReturnType<typeof spendingLimit>): Provider | undefined {
+  if (env.GENIE_MODE !== 'openai') return;
   if (!env.GENIE_MODEL) return;
   const model = env.GENIE_MODEL;
   const key = env.GENIE_OPENAI_API_KEY;
@@ -111,7 +115,7 @@ export function configuredProvider(env: NodeJS.ProcessEnv, send: typeof fetch = 
           { type: 'function_call_output', call_id: call.id, output: result },
         ])],
         // Search has genuinely optional filters; do not let Responses make all of them required.
-        tools: tools.map(tool => ({ type: 'function', ...tool, strict: false })),
+        tools: tools.map(({ name, description, parameters }) => ({ type: 'function', name, description, parameters, strict: false })),
         tool_choice: 'required', parallel_tool_calls: false,
       });
       if (Buffer.byteLength(body) > 32000) throw new ProviderFailure('MODEL_LIMIT');
@@ -124,7 +128,7 @@ export function configuredProvider(env: NodeJS.ProcessEnv, send: typeof fetch = 
           headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body,
         });
         received = true;
-        const data = await readResponse(response);
+        const data = envelope.parse(await readJSON(response));
         const usage = { input: data.usage.input_tokens, cached: data.usage.input_tokens_details.cached_tokens,
           output: data.usage.output_tokens };
         if (usage.cached > usage.input) throw new ProviderFailure('MODEL_INVALID');

@@ -6,7 +6,8 @@ import { expect, test, vi } from 'vitest';
 import { createApp } from '../src/app.ts';
 import { readConfig, readDatabaseConfig } from '../src/config/env.ts';
 import { connect } from '../src/db/client.ts';
-import { cleanup, migrateDatabase, seed } from '../src/db/maintenance.ts';
+import { cleanup, cleanupRun, migrateDatabase, seed } from '../src/db/maintenance.ts';
+import { ledger } from '../src/genie/quota.ts';
 import { deploymentContract } from '../scripts/deployment-contract.ts';
 import { testUrl } from './test-url.ts';
 
@@ -98,6 +99,11 @@ test('private database roles: readiness gates seed, web orders, restricted clean
     await seed(owner);
     expect(await probe()).toBe(200);
     await deploymentContract('http://127.0.0.1:' + address.port);
+    const settle = await ledger(web.db)('fixture', 100);
+    await settle(new Response(), { input: 10, output: 5, cached: 0 });
+    await web.db.$client.query('SELECT * FROM genie_approvals FOR UPDATE');
+    await cleanupRun(job);
+    await expect(job.$client.query('SELECT proof_id FROM genie_approvals')).rejects.toMatchObject({ code: '42501' });
     await expect(web.db.$client.query('UPDATE dishes SET price=1 WHERE false')).rejects.toMatchObject({ code: '42501' });
     await expect(job.$client.query('SELECT hash FROM tokens')).rejects.toMatchObject({ code: '42501' });
     expect(await cleanup(job)).toEqual({ removed: 0 });

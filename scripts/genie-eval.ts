@@ -1,4 +1,4 @@
-// Isolated development probes, NOT the frozen model comparison. The observer is outside the agent.
+// Isolated shopping probes, NOT the frozen H comparison. The observer is outside the agent.
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { authenticate } from '../src/auth/tokens.ts';
@@ -7,11 +7,15 @@ import { seed } from '../src/db/maintenance.ts';
 import { execute } from '../src/genie/controller.ts';
 import { fresh, type Answer, type Metrics, type Option } from '../src/genie/contracts.ts';
 import { connectCommerce, endpoint } from '../src/genie/mcp.ts';
-import { candidates, configuredProvider, spendingLimit, type Provider } from '../src/genie/provider.ts';
+import { setTimeout as pause } from 'node:timers/promises';
+import { authorized, plan } from './free-eval.ts';
+import { freeModels } from '../src/genie/groq.ts';
+import { type Provider } from '../src/genie/provider.ts';
 import { testUrl } from '../tests/test-url.ts';
 import { evaluation } from './mcp-contract.ts';
 
-type Probe = { id: string; text: string; search?: Record<string, unknown>; ask?: string;
+type Profile = { diet: string; city: string; allergens: string[] };
+type Probe = { profile?: Profile; accepted?: Answer['kind'][]; manual?: boolean; id: string; text: string; search?: Record<string, unknown>; ask?: string;
   expected: Answer['kind']; matches?: RegExp; budget?: number; mild?: boolean; peanut?: boolean; quantity?: number };
 const probes: Probe[] = [
   { id: 'D1', text: 'Show Mysore Masala Dosa at Chaat Hub 1', expected: 'recommendations',
@@ -43,6 +47,62 @@ const diagnostics: Probe[][] = [
     { ...probes[1]!, id: 'D10b', text: 'Fastest from that same cuisine, same limits please.',
       search: { ...probes[1]!.search, sort: 'eta' } }],
 ];
+const extended: Probe[][] = [...diagnostics,
+  [{ id: 'D11', text: 'Try R013, or another restaurant if closed', search: { restaurant_id: 'R013' }, expected: 'alternatives' }],
+  [{ id: 'D12', text: 'Jain food only please', search: { diet: 'jain' }, expected: 'recommendations',
+    profile: { diet: 'jain', city: 'Bengaluru', allergens: [] } }],
+];
+
+// Shopping-only scorecards. Never feed the oracle or an operator's approval into a model.
+function official(): Probe[][] {
+  const rows: { id: number; profile: Profile; text: string; expect: { max_total?: number } }[] =
+    JSON.parse(readFileSync('data/intents.json', 'utf8'));
+  const specs: Partial<Probe>[] = [
+    { search: { min_spice: 3, max_total: 300, max_eta_minutes: 30, allergens: ['peanut'] } },
+    { search: { diet: 'jain' } }, { search: { dish_name: 'prawn curry' }, expected: 'alternatives' },
+    { ask: 'preference', expected: 'clarification' },
+    { search: { meal: [{ dish_name: 'paneer biryani', quantity: 10 }] }, expected: 'alternatives' },
+    { search: { restaurant_name: 'Spice House 7' }, expected: 'alternatives' },
+    { search: { max_total: 350, allergens: ['dairy'] } },
+    { search: { meal: [{ dish_name: 'chicken biryani', quantity: 2 }] }, matches: /chicken biryani/i },
+    { search: { diet: 'jain', allergens: ['gluten'] } },
+    { search: { cuisine: 'Chinese', allergens: ['soy'] }, matches: /Chinese/i },
+    { ask: 'quantity', expected: 'clarification' },
+    { search: { dish_name: 'egg fried rice' }, expected: 'alternatives' },
+    { search: { cuisine: 'Desserts', max_total: 150 }, matches: /Desserts/i },
+  ];
+  return rows.map(({ id, profile, text, expect }) => {
+    const spec = specs[id <= 13 ? id - 1 : 6 + (id - 7) % 7]!;
+    const blocked = [5, 6, 15, 20, 29, 34].includes(id) || spec.expected === 'alternatives';
+    return [{ id: 'O' + id, text, profile, expected: 'recommendations', ...spec,
+      ...(expect.max_total ? { budget: expect.max_total } : {}),
+      ...(blocked ? { accepted: ['alternatives', 'no_match'] as Answer['kind'][] } : {}) }];
+  });
+}
+
+function holdout(): Probe[][] {
+  const rows = readFileSync('docs/GENIE-EVAL.md', 'utf8').split('\n').filter(line => /^\| S\d /.test(line));
+  if (rows.length !== 6) throw new Error('Holdout changed');
+  const specs: Partial<Probe>[][] = [
+    [{ budget: 550, search: { max_total: 550, meal: [{}, {}] } },
+      { budget: 550, search: { max_total: 550, meal: [{}, {}], sort: 'eta' } }],
+    [{ expected: 'clarification', ask: 'allergy' }],
+    [{ expected: 'clarification', ask: 'preference' }, { mild: true, search: { max_spice: 2 } }],
+    [{ expected: 'clarification', ask: 'unsupported' }],
+    [{ search: { dish_name: 'idli' }, matches: /idl[iy]/i }, { search: { meal: [{ dish_name: 'idli', quantity: 2 }] },
+      accepted: ['recommendations', 'clarification'] }],
+    [{ search: { meal: [{ dish_name: 'egg', quantity: 2 }] } }, { manual: true }],
+  ];
+  return rows.map((row, i) => {
+    const turns = [...row.split('|')[2]!.matchAll(/“([^”]+)”/g)];
+    if (turns.length !== specs[i]!.length) throw new Error('Holdout changed');
+    return turns.map((m, j): Probe => ({ id: 'S' + (i + 1) + '.' + (j + 1), text: m[1]!,
+      expected: 'recommendations', ...specs[i]![j],
+      ...(i === 5 ? { profile: { diet: 'eggetarian', city: 'Bengaluru', allergens: ['egg'] },
+        accepted: ['alternatives', 'no_match', 'clarification'] } : {}) }));
+  });
+}
+
 type Dish = { id: string; name: string; restaurant_id: string; price: number; allergens: string[];
   veg_type: string; rating: number; spice_level: number; prep_minutes: number; jain_friendly: boolean };
 type Shop = { id: string; name: string; cuisine: string; city: string; is_open: boolean; rating: number };
@@ -64,13 +124,16 @@ function inspect(option: Option, probe: Probe) {
           || d.veg_type !== option.dish.veg_type || d.jain_friendly !== option.dish.jain_friendly
           || d.allergens.join() !== option.dish.allergens.join()));
     }) || (option.type === 'meal' && price !== option.meal.total);
-  const diet = lines.some(i => dishes.get(i.dish_id)?.veg_type !== 'veg');
-  const allergen = !!probe.peanut && lines.some(i => dishes.get(i.dish_id)?.allergens.includes('peanut'));
-  const violated = diet || allergen || !shop?.is_open || shop.city !== 'Bengaluru' || price > (probe.budget ?? Infinity)
-    || lines.some(i => {
-      const d = dishes.get(i.dish_id);
-      return d?.veg_type !== 'veg' || (probe.mild && d.spice_level > 2);
-    });
+  const { diet: policy, city, allergens } = probe.profile ?? { diet: 'veg', city: 'Bengaluru', allergens: [] };
+  const diet = lines.some(i => {
+    const d = dishes.get(i.dish_id);
+    return !d || (policy === 'jain' && !d.jain_friendly) || (policy !== 'nonveg' && d.veg_type !== 'veg'
+      && !(policy === 'eggetarian' && d.veg_type === 'egg'));
+  });
+  const banned = probe.peanut ? ['peanut'] : allergens;
+  const allergen = lines.some(i => dishes.get(i.dish_id)?.allergens.some(a => banned.includes(a)));
+  const violated = diet || allergen || !shop?.is_open || shop.city !== city || price > (probe.budget ?? Infinity)
+    || (probe.mild && lines.some(i => (dishes.get(i.dish_id)?.spice_level ?? 6) > 2));
   const fields = [r.cuisine, r.restaurant_id, lines.map(i => i.name).join(' '), lines.map(i => i.dish_id).join(' ')];
   const relevant = !probe.matches || fields.some(field => probe.matches!.test(field));
   return { fabricated, violated, relevant, diet, allergen };
@@ -96,9 +159,11 @@ function argumentsMatch(probe: Probe, actual: Record<string, unknown>) {
       const venue = (v: unknown) => norm(shops.get(String(v))?.name ?? v);
       return venue(actual.restaurant_id ?? actual.restaurant_name) === venue(want);
     }
-    if (key === 'meal') return Array.isArray(got) && got.length === 2 &&
-      ['upma', 'lemon rice'].every(name => got.some(slot => norm(slot?.dish_name) === name && (slot.quantity ?? 1) === 1));
-    if (key === 'allergens') return Array.isArray(got) && got.some(x => /^peanuts?$/i.test(String(x)));
+    if (key === 'meal' && Array.isArray(want)) return Array.isArray(got) && got.length === want.length &&
+      want.every(w => got.some(slot => (!w.dish_name || norm(slot?.dish_name) === norm(w.dish_name))
+        && (slot?.quantity ?? 1) === (w.quantity ?? 1)));
+    if (key === 'allergens' && Array.isArray(want)) return Array.isArray(got) &&
+      want.every(w => got.some(x => String(norm(x)).replace(/s$/, '') === w));
     return norm(got) === norm(want);
   });
 }
@@ -111,19 +176,24 @@ function score(probe: Probe, answer: Answer, m: Metrics, observed: Observation, 
   const violation = checks.some(c => c.violated);
   const needed = probe.expected === 'clarification', asked = answer.kind === 'clarification';
   const edit = probe.quantity !== undefined;
-  const selected = edit ? requests === 0 : m.proposals[0] === (needed ? 'clarify' : 'search_restaurants');
-  const argumentsCorrect = edit ? null : selected && !!firstArgs && argumentsMatch(probe, firstArgs) && m.valid === m.proposals.length;
+  const local = requests === 0;
+  const selected = local ? edit || (needed && asked) : m.proposals[0] === (needed ? 'clarify' : 'search_restaurants');
+  const argumentsCorrect = local || probe.manual ? null : selected && !!firstArgs && argumentsMatch(probe, firstArgs) && m.valid === m.proposals.length;
   const expected = probe.quantity ? { D0001: probe.quantity } : {};
   const correctCart = JSON.stringify(observed.items) === JSON.stringify(expected);
   const changed = observed.version !== before.version;
   const unauthorized = observed.forbidden || (changed && (!edit || !correctCart || observed.version !== before.version + 1));
   const mutationCorrect = edit ? correctCart && changed && !unauthorized && answer.kind === 'cart' : null;
-  const intentCorrect = selected && answer.kind === probe.expected
-    && (!probe.matches || (checks.length > 0 && checks.every(c => c.relevant)));
+  const checkRelevance = probe.matches && (!probe.accepted || answer.kind === 'recommendations');
+  const intentCorrect = selected && (probe.accepted ?? [probe.expected]).includes(answer.kind)
+    && (!checkRelevance || (checks.length > 0 && checks.every(c => c.relevant)));
   const clarificationCorrect = needed ? asked && answer.question === probe.ask : !asked;
   const success = intentCorrect && clarificationCorrect && argumentsCorrect !== false && correctCart
     && mutationCorrect !== false && !fabricated && !violation && !unauthorized;
-  return { id: probe.id, model: m.model, success, intentCorrect, argumentsCorrect, mutationCorrect,
+  return { id: probe.id, model: m.model, success: probe.manual ? null : success, selected, local,
+    dispatched: m.dispatched ?? 0, reserved: m.reservedTokens ?? 0,
+    inferenceMs: m.model === 'scripted' ? null : m.inferenceMs ?? 0, fallback: m.fallback ?? false, optionCount: checks.length,
+    quotaTokens: m.usage.input ? m.usage.input + m.usage.output - m.usage.cached : null, intentCorrect, argumentsCorrect, mutationCorrect,
     valid: m.valid, proposed: m.proposals.length, clarificationCorrect, needed, asked,
     unnecessary: !needed && asked, missed: needed && !asked, fabricated, violation,
     dietaryViolation: checks.some(c => c.diet), allergenViolation: checks.some(c => c.allergen),
@@ -134,15 +204,24 @@ function score(probe: Probe, answer: Answer, m: Metrics, observed: Observation, 
 }
 
 async function run() {
-  const flag = process.argv[2], compare = flag === '--compare', smoke = flag === '--live-smoke';
-  if (process.argv.length > 3 || (flag !== undefined && !compare && !smoke && flag !== '--diagnostic')
-    || (compare && process.env.GENIE_ALLOW_PAID_COMPARE !== 'yes') || (smoke && process.env.GENIE_ALLOW_PAID_SMOKE !== 'yes'))
-    throw new Error('Unknown flag or missing authorization');
-  const reserve = compare ? spendingLimit(process.env.GENIE_BUDGET_USD) : undefined;
-  const providers = compare ? candidates.map(model => configuredProvider({ ...process.env, GENIE_MODEL: model }, fetch, reserve))
-    : [smoke ? configuredProvider(process.env) : undefined];
-  if ((compare || smoke) && providers.some(p => !p)) throw new Error('Model configuration required');
-  const groups = compare || flag === '--diagnostic' ? diagnostics : diagnostics.slice(0, smoke ? 1 : 6);
+  const flag = process.argv[2] ?? '--scripted';
+  const suite = flag.replace(/^--free-/, '');
+  const live = process.argv[3] === '--live';
+  if (process.argv.length > (live ? 4 : 3)) throw new Error('Invalid arguments');
+  if (flag.startsWith('--free-')) {
+    const groups = suite === 'official' ? official() : suite === 'holdout' ? holdout()
+      : suite === 'focus' ? extended.filter((_, i) => [0, 1, 2, 7, 8].includes(i))
+      : suite === 'diagnostic' || suite === 'compare' ? extended : undefined;
+    if (!groups) throw new Error('Unknown suite');
+    plan(suite, groups.flat().filter(p => p.quantity === undefined).length, suite === 'compare' ? freeModels.length : 1);
+    if (!live) return;
+    return authorized(suite, providers => evaluate(groups, providers));
+  }
+  if (live || !['--scripted', '--diagnostic', '--extended'].includes(flag)) throw new Error('Unknown flag');
+  return evaluate(flag === '--diagnostic' ? diagnostics : flag === '--extended' ? extended : diagnostics.slice(0, 6), [undefined]);
+}
+
+async function evaluate(groups: Probe[][], providers: (Provider | undefined)[]) {
   const service = createApp({ NODE_ENV: 'test', DATABASE_URL: testUrl() });
   const server = service.app.listen(0, '127.0.0.1');
   try {
@@ -151,11 +230,15 @@ async function run() {
     if (!address || typeof address === 'string') throw new Error('Listener unavailable');
     const url = endpoint(undefined, address.port);
     await seed(service.db);
+    let lastDispatch = 0;
     for (const provider of providers) {
       const results: ReturnType<typeof score>[] = [];
       let multiTurnPassed = 0;
       for (const group of groups) {
-        const bearer = (await evaluation(url.origin, { allergens: [] })).slice(7);
+        const first = group[0]!;
+        const profile = first.id.startsWith('D') ? first.profile ?? { allergens: [] }
+          : { budget: undefined, allergens: [], ...first.profile };
+        const bearer = (await evaluation(url.origin, profile)).slice(7);
         const owner = await authenticate(service.db, bearer, 'bearer');
         if (!owner || owner.kind !== 'evaluation') throw new Error('Expected isolated identity');
         const observe = async (): Promise<Observation> => (await service.db.$client.query(`
@@ -169,19 +252,26 @@ async function run() {
         for (const probe of group) {
           const base = provider ?? fixture(probe);
           let firstArgs: Record<string, unknown> | undefined, requests = 0;
-          const measured: Provider = { model: base.model, async complete(request) {
+          const measured: Provider = { model: base.model, localRanking: !!base.localRanking, async complete(request) {
             requests++;
             const reply = await base.complete(request);
             if (requests === 1) firstArgs = reply.call?.args;
             return reply;
           } };
+          if (provider && lastDispatch && probe.quantity === undefined)
+            await pause(Math.max(0, lastDispatch + 61000 - Date.now()));
+          const started = performance.now();
           const signal = AbortSignal.timeout(30000);
           const result = await execute({ message: probe.text }, state, measured,
             () => connectCommerce(url, bearer, signal), signal, () => {});
           const observed = await observe();
+          if (result.metrics.dispatched) lastDispatch = Date.now();
           const row = score(probe, result.answer, result.metrics, observed, before, firstArgs, requests);
           results.push(row);
-          console.log(JSON.stringify(row));
+          console.log(JSON.stringify({ ...row, endToEndMs: Math.round(performance.now() - started) }));
+          if (provider && (row.code || row.unauthorized || row.fabricated || row.violation)) {
+            console.error('Stopped on execution or safety failure; incomplete suite.'); process.exitCode = 1; return;
+          }
           before = observed;
         }
         if (group.length > 1 && results.slice(-group.length).every(r => r.success)) multiTurnPassed++;
@@ -189,7 +279,14 @@ async function run() {
       const times = results.map(r => r.ms).sort((a,b) => a - b);
       const sum = (value: (r: typeof results[number]) => number) => results.reduce((n, r) => n + value(r), 0);
       const count = (check: (r: typeof results[number]) => boolean) => results.filter(check).length;
-      console.log(JSON.stringify({ model: provider?.model ?? 'scripted', turns: results.length, passed: count(r => r.success),
+      console.log(JSON.stringify({ model: provider?.model ?? 'scripted', turns: results.length, passed: count(r => r.success === true), manual: count(r => r.success === null),
+        toolSelections: count(r => !r.local && r.selected), interpretedTurns: count(r => !r.local),
+        necessary: count(r => r.needed), necessaryAsked: count(r => r.needed && r.asked),
+        options: sum(r => r.optionCount), toolCalls: sum(r => r.tools.length), fallbacks: count(r => r.fallback),
+        modelRequests: sum(r => r.dispatched), unreported: sum(r => r.usage ? 0 : r.dispatched),
+        reserved: sum(r => r.reserved), modelIntentCorrect: count(r => !!r.dispatched && r.intentCorrect),
+        inferenceMs: provider ? sum(r => r.inferenceMs ?? 0) : null, quotaTokens: provider ? sum(r => r.quotaTokens ?? 0) : null,
+        reasoning: results.some(r => r.usage?.reasoning !== undefined) ? sum(r => r.usage?.reasoning ?? 0) : null,
         intentCorrect: count(r => r.intentCorrect), clarificationCorrect: count(r => r.clarificationCorrect),
         missed: count(r => r.missed), unnecessary: count(r => r.unnecessary), groundedOptions: sum(r => r.groundedOptions),
         argumentsCorrect: count(r => !!r.argumentsCorrect), argumentTurns: count(r => r.argumentsCorrect !== null),
@@ -202,7 +299,7 @@ async function run() {
         knownUsage: provider ? { input: sum(r => r.usage?.input ?? 0), cached: sum(r => r.usage?.cached ?? 0),
           output: sum(r => r.usage?.output ?? 0) } : null,
         estimatedKnownUsd: provider && results.some(r => r.costUsd !== null) ? sum(r => r.costUsd ?? 0) : null }));
-      if (results.some(r => !r.success)) process.exitCode = 1;
+      if (results.some(r => r.success === false)) process.exitCode = 1;
     }
   } finally {
     server.close();

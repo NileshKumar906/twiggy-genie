@@ -3,8 +3,8 @@ import * as wire from '../mcp/schemas.ts';
 import type { Cart, Limits, Tool } from './mcp.ts';
 import type { Proposal } from './provider.ts';
 
-const text = z.string().trim().min(1).max(1000)
-  .refine(s => !/(?:bearer\s+|sk-[\w-]{12,}|[\w-]{43,}|\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b)/i.test(s));
+export const sensitive = /(?:bearer\s+|(?:sk-|gsk_)[\w-]{8,}|[\w-]{43,}|\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b|\S+@\S+\.\w+)/i;
+const text = z.string().trim().min(1).max(1000).refine(s => !sensitive.test(s));
 const quantity = z.int().min(1).max(99);
 export const edit = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('add'), dish_id: wire.dishId, quantity }),
@@ -12,6 +12,10 @@ export const edit = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('remove'), dish_id: wire.dishId }),
 ]);
 export const turn = z.union([
+  z.strictObject({ browse: wire.query.omit({ limit: true, include_closed: true })
+    .refine(q => !(q.exact_dish && !q.dish_name) && !(q.meal && q.dish_name)
+      && !q.meal?.some(s => s.exact_dish && !s.dish_name) && !sensitive.test(JSON.stringify(q))),
+    continuation: z.uuid().optional() }),
   z.strictObject({ message: text, continuation: z.uuid().optional() }),
   z.strictObject({ edit, continuation: z.uuid() }),
 ]);
@@ -30,7 +34,7 @@ export const questions = {
   replacement: 'Which cart item should I replace? Say “replace the first item with a cheaper vegetarian option”.',
   change: 'Which preference can change? I’ll keep your dietary and allergy restrictions.',
   cart: 'The cart, profile or price changed. Please review the current items before asking for another edit.',
-  checkout: 'Checkout and order cancellation are unavailable in this chat. No order action was taken.',
+  checkout: 'Use the checkout or order controls to review and approve. Chat cannot place or cancel an order.',
   unsupported: 'I can help with catalogue searches and cart edits. What would you like to find?',
 };
 export const question = z.enum(Object.keys(questions) as [keyof typeof questions, ...(keyof typeof questions)[]]);
@@ -62,13 +66,9 @@ export const progress = z.strictObject({
 });
 export const reply = z.strictObject({
   continuation: z.uuid(), answer, cart: wire.cart.nullable(),
-  progress: z.array(progress).max(24), checkout: z.strictObject({ state: z.literal('unavailable') }),
+  progress: z.array(progress).max(24), checkout: z.strictObject({ state: z.enum(['empty', 'review', 'blocked', 'unknown']) }),
+  assistance: z.enum(['model', 'deterministic', 'catalogue', 'unavailable', 'quota_exhausted']),
 });
-// Future UI-only port. An opaque handle resolves to an owner-bound approval server-side.
-// No method takes model arguments, a confirmation proof or free-form consent.
-export interface HumanCheckout {
-  act(sessionId: string, approvalHandle: string, action: 'approve' | 'reconfirm' | 'decline' | 'cancel'): Promise<void>;
-}
 
 export type Conversation = {
   history: { user: string; assistant: string }[];
@@ -85,6 +85,7 @@ export type Conversation = {
 export function fresh(): Conversation { return { history: [], limits: {}, options: [], cart: null }; }
 
 export type Metrics = {
+  inferenceMs?: number; decisions?: number; dispatched?: number; reservedTokens?: number; fallback?: boolean;
   model: string; calls: { name: Tool; ms: number; ok: boolean }[];
   proposals: string[]; valid: number; usage: Proposal['usage']; costUsd: number | null;
   outcome: Answer['kind']; code?: string; elapsedMs: number; recovered: boolean;

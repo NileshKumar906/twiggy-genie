@@ -59,13 +59,14 @@ export class ToolWork {
 export function buildServer({ authInfo }: McpRequestContext, db: Db, secondsPerMinute: number) {
   if (!authInfo?.clientId) throw new Error('Missing authenticated caller');
   const user = authInfo.clientId;
+  const parent = typeof authInfo.extra?.parent === 'string' ? authInfo.extra.parent : undefined;
   const tracker = authInfo.extra?.work;
   if (!(tracker instanceof ToolWork)) throw new Error('Missing tool work tracker');
   const work = tracker;
   const edit = async (action: Parameters<typeof mutateCart>[2], body: object, guard?: Parameters<typeof mutateCart>[4]) =>
     cart(await mutateCart(db, user, action, body, guard));
   async function order(kind: 'track' | 'cancel', id?: string) {
-    const o = await readOrders(db, user, id ? { kind, id } : { kind: 'latest' });
+    const o = await readOrders(db, user, id ? { kind, id } : { kind: 'latest' }, parent);
     if ('orders' in o) throw new Error('Expected one order');
     return { order_id: o.orderId, status: o.status, items: o.items.map(item), total: o.total,
       eta_minutes: o.etaMinutes, remaining_minutes: o.remainingMinutes, seconds_per_minute: o.secondsPerMinute,
@@ -124,7 +125,7 @@ export function buildServer({ authInfo }: McpRequestContext, db: Db, secondsPerM
       });
     tool('place_order', 'Only after approval of preview_order. Above INR 2000, RECONFIRMATION_REQUIRED means ask again, then resend same confirmation_id with challenge as acknowledgement. If response lost, reconcile with track_order. CONFIRMATION_USED returns the original order_id.',
       schema.place, schema.placement, 'replace', async q => {
-        const o = await placeOrder(db, user, q, secondsPerMinute);
+        const o = await placeOrder(db, user, q, secondsPerMinute, parent);
         if ('challenge' in o) return schema.challenge.parse({ code: o.code, total: o.total, challenge: o.challenge,
           confirmation_id: o.confirmation_id, expires_at: o.expiresAt.toISOString(),
           message: 'Not ordered. Ask the user to approve this total again. Only then repeat place_order with this confirmation_id and challenge as acknowledgement.' });

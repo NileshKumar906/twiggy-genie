@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { configuredProvider, estimateUsd, type ModelRequest } from '../src/genie/provider.ts';
 
-const env = { GENIE_MODEL: 'gpt-5.4-mini-2026-03-17', GENIE_OPENAI_API_KEY: 'test-only', GENIE_BUDGET_USD: '1' };
+const env = { GENIE_MODE: 'openai', GENIE_MODEL: 'gpt-5.4-mini-2026-03-17', GENIE_OPENAI_API_KEY: 'test-only', GENIE_BUDGET_USD: '1' };
 const request: ModelRequest = { instructions: 'trusted', context: 'data', steps: [],
   tools: [{ name: 'search_restaurants', description: 'search', parameters: { type: 'object' } }],
   signal: new AbortController().signal };
@@ -32,6 +32,8 @@ test('Responses HTTP contract, isolated key, manual function result linkage and 
 });
 test('ambient credentials do not enable paid calls', () => {
   expect(configuredProvider({ OPENAI_API_KEY: 'unused' })).toBeUndefined();
+  expect(configuredProvider({ ...env, GENIE_MODE: 'free-only' })).toBeUndefined();
+  expect(configuredProvider({ ...env, GENIE_MODE: '' })).toBeUndefined();
   expect(() => configuredProvider({ ...env, GENIE_MODEL: 'unknown' })).toThrow('GENIE_MODEL');
 });
 test.each([[], [fn, fn], [{ ...fn, arguments: '{' }], [{ ...fn, arguments: '[]' }],

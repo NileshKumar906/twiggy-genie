@@ -7,6 +7,7 @@ import { carts, confirmations, orderItems, orders } from '../db/schema.ts';
 import { inspectCart } from './cart.ts';
 import { context, databaseTime, revokePreviews, type Context } from './context.ts';
 import { DomainError, errorBody } from './errors.ts';
+import { requireSession } from '../auth/tokens.ts';
 
 function validate(cart: Awaited<ReturnType<typeof inspectCart>>, state: Context) {
   if (cart.reasons[0]) throw new DomainError(cart.reasons[0]);
@@ -37,10 +38,11 @@ export function previewOrder(db: Db, userId: string) {
 
 const placement = z.strictObject({ confirmation_id: z.uuid(), acknowledgement: z.uuid().optional() });
 
-export function placeOrder(db: Db, userId: string, input: unknown, secondsPerMinute: number) {
+export function placeOrder(db: Db, userId: string, input: unknown, secondsPerMinute: number, parent?: string) {
   const { confirmation_id: id, acknowledgement } = placement.parse(input);
   return db.transaction(async tx => {
     const state = await context(tx, userId);
+    await requireSession(tx, userId, parent);
     const owned = and(eq(confirmations.id, id), eq(confirmations.userId, userId));
     const [proof] = await tx.select().from(confirmations).where(owned).for('update');
     if (!proof) throw new DomainError('NOT_FOUND');

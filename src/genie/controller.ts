@@ -23,7 +23,9 @@ const guidance: Record<string, string> = {
   INVALID_CONSTRAINT: 'Check your limits. I cannot loosen saved or active restrictions.',
   MODEL_INVALID: 'I couldn’t validate the response. Please rephrase your request.',
   MODEL_TIMEOUT: 'The assistant timed out. Please try again.',
-  MODEL_RATE_LIMIT: 'The model is busy. Please wait before trying again.',
+  MODEL_RATE_LIMIT: 'Free AI capacity is temporarily unavailable. Use catalogue filters or your cart, or try later.',
+  MODEL_UNAVAILABLE: 'AI assistance is unavailable. Use catalogue filters or your cart instead.',
+  MODEL_LIMIT: 'AI could not finish this request. Try a shorter search or use catalogue filters.',
   MODEL_BUDGET: 'The demo inference allowance is exhausted. No further model requests were sent.',
   MCP_AUTH: 'The shopping session is unavailable. Please sign in again.',
   UNCERTAIN: 'The edit could not be confirmed. Review the latest cart before making another change.',
@@ -66,12 +68,17 @@ export async function execute(input: Turn, state: Conversation, provider: Provid
   const priorLimits = state.limits;
   try {
     cart = await call('view_cart', {});
-    if (edit === 'ambiguous') answer = clarify('quantity');
+    if ('message' in input && /^show (?:my |the )?cart[.!?]?$/i.test(input.message))
+      answer = { kind: 'cart', message: cart.empty ? 'Your cart is empty.' : 'Current cart: ₹' + cart.total + '.' };
+    else if (edit === 'ambiguous') answer = clarify('quantity');
     else if (edit === 'intent') answer = clarify('intent');
     else if (edit) answer = await applyEdit(call, state, cart, edit, c => { cart = c; });
-    else if ('message' in input) {
+    else if ('message' in input || 'browse' in input) {
       delete state.lastEdited;
-      answer = await browse(provider, call, state, cart, input.message, signal, metrics);
+      metrics.fallback = 'browse' in input;
+      answer = await browse(provider, call, state, cart, 'message' in input ? input.message : '', signal, metrics,
+        'browse' in input ? input.browse : undefined);
+      if (metrics.fallback) answer.message = 'Catalogue filters only (no AI). ' + answer.message;
     } else throw new CommerceFailure('MCP_CONTRACT');
   } catch (e) {
     let code = e instanceof CommerceFailure || e instanceof ProviderFailure ? e.message :
@@ -109,8 +116,8 @@ export async function execute(input: Turn, state: Conversation, provider: Provid
   if (answer.question) state.pending = answer.question;
   else delete state.pending;
   if (answer.kind !== 'cart') delete state.lastEdited;
-  state.history = [...state.history, { user: 'message' in input ? input.message : JSON.stringify(input.edit),
-    assistant: answer.message }].slice(-4);
+  if ('message' in input && metrics.decisions && !answer.error)
+    state.history = [...state.history, { user: input.message, assistant: answer.message }].slice(-4);
   metrics.outcome = answer.kind;
   if (answer.error) metrics.code = answer.error.code;
   metrics.elapsedMs = Math.round(performance.now() - start);

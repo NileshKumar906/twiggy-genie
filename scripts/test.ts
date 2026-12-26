@@ -11,6 +11,16 @@ import { configureTestTls, verifyTestTls } from './test-tls.ts';
 
 // Always provision a private SCRAM cluster. Never use a caller's DB or drop any database.
 async function run() {
+  // Synthetic smoke and configuration checks require neither catalogue files nor a disposable cluster.
+  if (process.argv[2] === '--genie-eval' && ['--free-smoke', '--free-check'].includes(process.argv[3] ?? '')) {
+    const args = process.argv.slice(3);
+    if (args.length !== 1 && !(args.length === 2 && args[0] === '--free-smoke' && args[1] === '--live'))
+      throw new Error('Invalid smoke arguments');
+    const { smokeOrCheck } = await import('./free-eval.ts');
+    try { await smokeOrCheck(args[0]!.slice(7)); }
+    catch { console.error('Free provider check failed. Check local configuration, permissions, quota and authorization.'); process.exitCode = 1; }
+    return;
+  }
   const socket = createServer().listen(0, '127.0.0.1');
   await once(socket, 'listening');
   const address = socket.address();
@@ -21,7 +31,9 @@ async function run() {
   const cluster = join(work, 'pg');
   const password = randomBytes(32).toString('hex');
   const pwfile = join(work, 'initial-password');
-  const common = { windowsHide: true, timeout: 60000, stdio: 'pipe' } as const;
+  const postgresEnv = { ...process.env };
+  for (const key of Object.keys(postgresEnv)) if (key.startsWith('GENIE_')) delete postgresEnv[key];
+  const common = { windowsHide: true, timeout: 60000, stdio: 'pipe', env: postgresEnv } as const;
   let running = false;
   try {
     writeFileSync(pwfile, password, { flag: 'wx', mode: 0o600 });
@@ -52,7 +64,8 @@ async function run() {
       ? ['--experimental-strip-types', 'scripts/benchmark.ts', ...process.argv.slice(3)]
       : process.argv[2] === '--inspector'
       ? ['--experimental-strip-types', 'scripts/inspector.ts', ...process.argv.slice(3)]
-      : ['node_modules/vitest/vitest.mjs', 'run', ...process.argv.slice(2)];
+      // Don't scan ignored audit copies or start a PostgreSQL-backed worker per logical CPU.
+      : ['node_modules/vitest/vitest.mjs', 'run', '--dir', 'tests', '--maxWorkers=4', ...process.argv.slice(2)];
     const result = spawnSync(process.execPath, args, {
       stdio: 'inherit', env: { ...process.env, NODE_ENV: 'test', DATABASE_URL: '', TEST_DATABASE_URL: testUrl, TEST_WORK: work },
     });

@@ -6,7 +6,8 @@ import express, { type ErrorRequestHandler } from 'express';
 import { ZodError } from 'zod';
 import { apiRoutes } from './auth/routes.ts';
 import { authenticate, delegateTurn } from './auth/tokens.ts';
-import { configuredProvider, type Provider } from './genie/provider.ts';
+import type { Provider } from './genie/provider.ts';
+import { webProvider } from './genie/settings.ts';
 import { genieRoutes } from './genie/routes.ts';
 import type { Metrics } from './genie/contracts.ts';
 import { readConfig } from './config/env.ts';
@@ -15,7 +16,7 @@ import { DomainError, errorBody } from './domain/errors.ts';
 import { logFailure } from './log.ts';
 import { buildServer, ToolWork } from './mcp/server.ts';
 
-export function createApp(env: NodeJS.ProcessEnv, provider: Provider | undefined = configuredProvider(env),
+export function createApp(env: NodeJS.ProcessEnv, provider?: Provider,
   record?: (metrics: Metrics) => void) {
   const { production, host, port, origin, proxy, databaseUrl, databaseCa, probe, secondsPerMinute, edge } = readConfig(env);
   const db = connect(databaseUrl, databaseCa);
@@ -54,8 +55,10 @@ export function createApp(env: NodeJS.ProcessEnv, provider: Provider | undefined
   app.get('/readyz', async (_req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
-      await db.$client.query(`SELECT tokens.parent_session_id, carts.version, confirmations.consumed_at, orders.seconds_per_minute, order_items.name
-        FROM users, profiles, tokens, restaurants, dishes, carts, cart_items, confirmations, orders, order_items LIMIT 0`);
+      await db.$client.query(`SELECT tokens.parent_session_id, carts.version, confirmations.consumed_at, orders.seconds_per_minute,
+          order_items.name, genie_approvals.second_id, groq_reservations.tokens
+        FROM users, profiles, tokens, restaurants, dishes, carts, cart_items, confirmations, orders, order_items,
+          genie_approvals, groq_reservations LIMIT 0`);
       if (edge) {
         const result = await db.$client.query('SELECT (SELECT count(*) FROM restaurants) = 120 AND (SELECT count(*) FROM dishes) = 3000 AS seeded');
         if (!result.rows[0]?.seeded) { res.status(503).json({ status: 'unavailable' }); return; }
@@ -106,8 +109,8 @@ export function createApp(env: NodeJS.ProcessEnv, provider: Provider | undefined
       else res.once('close', release);
     }
   };
-  const genie = genieRoutes(provider, origin, identity => delegateTurn(db, identity), record);
-  app.use('/api', apiRoutes(db, production, secondsPerMinute, admit(true), genie));
+  const genie = genieRoutes(provider ? () => provider : webProvider(env, db), origin, identity => delegateTurn(db, identity), record);
+  app.use('/api', apiRoutes(db, production, secondsPerMinute, admit(true), genie, origin));
 
   const onerror = (error: Error) => logFailure('mcp', error);
   const mcp = createMcpHandler(ctx => buildServer(ctx, db, secondsPerMinute), { legacy: 'stateless', onerror });
@@ -126,7 +129,7 @@ export function createApp(env: NodeJS.ProcessEnv, provider: Provider | undefined
     const work = new ToolWork();
     try {
       await handle(Object.assign(req, { auth: {
-        token: raw, clientId: identity.userId, scopes: ['mcp'], extra: { identity, work },
+        token: raw, clientId: identity.userId, scopes: ['mcp'], extra: { identity, work, parent: identity.parentSessionId },
       } }), res);
     } finally {
       await work.finish();

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.ts';
 import { tokens, users } from '../db/schema.ts';
+import { DomainError } from '../domain/errors.ts';
 
 const hours = { session: 24, mcp: 24 * 30, evaluation: 24 };
 export const sessionMs = hours.session * 3600000;
@@ -24,6 +25,7 @@ export async function authenticate(db: Db, token: string | undefined, channel: '
   if (!token || !/^[\w-]{43}$/.test(token)) return;
   const [identity] = await db.select({
     userId: users.id, email: users.email, kind: users.kind, tokenId: tokens.id, purpose: tokens.purpose,
+    parentSessionId: tokens.parentSessionId,
   }).from(tokens).innerJoin(users, eq(tokens.userId, users.id)).where(and(
     eq(tokens.hash, digest(token)), isNull(tokens.revokedAt), gt(tokens.expiresAt, sql`now()`),
     inArray(tokens.purpose, channel === 'session' ? ['session'] : ['mcp', 'evaluation']),
@@ -39,6 +41,17 @@ export async function authenticate(db: Db, token: string | undefined, channel: '
 }
 
 export type Identity = NonNullable<Awaited<ReturnType<typeof authenticate>>>;
+
+// A delegated order write can wait behind the owner lock after HTTP authentication.
+// Serialize its final authorization against logout; never trust a client-supplied ID.
+export async function requireSession(tx: Tx, userId: string, sessionId?: string) {
+  if (!sessionId) return;
+  const [live] = await tx.select({ id: tokens.id }).from(tokens).where(and(
+    eq(tokens.id, sessionId), eq(tokens.userId, userId), eq(tokens.purpose, 'session'),
+    isNull(tokens.revokedAt), gt(tokens.expiresAt, sql`clock_timestamp()`),
+  )).for('share');
+  if (!live) throw new DomainError('NOT_FOUND');
+}
 
 // A turn never receives the user's cookie or long-lived external credential.
 // Share-locking the session orders issuance against concurrent logout.

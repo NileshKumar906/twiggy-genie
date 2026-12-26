@@ -1,6 +1,9 @@
 -- Run once as twiggy_owner after the first migration and verified seed.
 -- This file has no passwords and creates no logins.
 BEGIN;
+GRANT SELECT, INSERT, UPDATE ON genie_approvals, groq_reservations TO twiggy_web;
+GRANT SELECT (id, created_at), DELETE ON genie_approvals TO twiggy_cleanup;
+GRANT SELECT, DELETE ON groq_reservations TO twiggy_cleanup;
 GRANT SELECT ON users, profiles, tokens, restaurants, dishes, carts, cart_items,
   confirmations, orders, order_items TO twiggy_web;
 GRANT INSERT ON users, profiles, tokens, carts, cart_items, confirmations, orders, order_items TO twiggy_web;

@@ -1,4 +1,4 @@
-# Architecture · Phase 4B.1
+# Architecture · Phase 4C
 
 Railway runs one public Express replica with an eight-connection PostgreSQL pool. A separate private scheduled process uses one connection, performs bounded cleanup and exits. The local agent is an optional module of the same Express service, not a worker or a production deployment. HTTP transport state is not user state. See [API contracts](README.md) and [deployed settings](docs/RAILWAY.md#production-settings).
 
@@ -107,18 +107,27 @@ The globally unique dish ID is sufficient on MCP. When restaurant ID is omitted,
 flowchart LR
   Web[Session + Origin] --> Turn[Turn admission and continuation]
   Turn --> Controller
-  Controller -->|bounded projection| Model[Responses API]
+  Controller -->|bounded projection| Model[Groq Free - opt in]
   Model -->|untrusted function proposal| Controller
   Controller -->|validated action| Client[Official MCP client]
   Client -->|per-turn bearer| Endpoint[/mcp/]
   Endpoint --> Commerce[Existing domain transactions]
   Controller -->|typed facts and progress| Web
+  Web -->|explicit event| Approval[Durable approval controller]
+  Approval -->|separate order channel| Endpoint
+  Controller -->|reserve before inference| Ledger[Postgres organization quota]
 ```
 
 [Authentication](src/auth/tokens.ts) locks and rechecks an ordinary session before issuing a 40-second standard MCP bearer for that owner. The token is never sent to the provider or browser. Logout drops local context and aborts active work. Revocation is attempted before the response and on exceptional exit; process death leaves only the short expiry. Normal external tokens are independent. No transaction or database connection spans inference or a loopback HTTP call.
 
-[Routes](src/genie/routes.ts) admit one active turn per owner; a single-use session continuation references bounded memory. [Controller](src/genie/controller.ts) reads the cart on entry, separates [browsing](src/genie/shopping.ts) from [explicit edits](src/genie/edits.ts), then emits a validated [reply](src/genie/contracts.ts). [Transport](src/genie/mcp.ts) compares discovered schemas to shared wire contracts. Production takes the public HTTPS route through the real edge, never a private request with synthetic proxy headers. No domain calls, SQL or REST commerce fallback in the agent.
+[Routes](src/genie/routes.ts) admit one active turn per owner; a single-use session continuation references bounded memory. [Controller](src/genie/controller.ts) reads the cart on entry, separates [browsing](src/genie/shopping.ts) from [explicit edits](src/genie/edits.ts), then emits a validated [reply](src/genie/contracts.ts). [Transport](src/genie/mcp.ts) compares discovered schemas to shared wire contracts. Production takes the public HTTPS route through the real edge, never a private request with synthetic proxy headers. Shopping never falls back to SQL or REST for commerce. Order and quota coordination use narrowly scoped SQL, not another pricing or lifecycle implementation.
 
 [Migration 0004](migrations/0004_delegated_session.sql) links a delegated lease to its session. Bearer authentication rechecks the parent, and issuance rotates spent rows with a new digest. Existing external tokens have no parent. [Cart transactions](src/domain/cart.ts) compare optional MCP revisions under the owner lock and the selected unit price under catalogue locks. Genie requires these guards; legacy clients can omit them. The separate constraint and line transactions are not a single atomic batch.
 
-The [walkthrough](docs/PHASE4.md) covers limits, recovery and trade-offs. Human approval, browser streaming and distributed turn coordination remain unimplemented. Sample intents are evaluation inputs, never branching rules.
+The [walkthrough](docs/PHASE4.md) covers limits, recovery and trade-offs. Browser streaming and distributed shopping threads remain future work. Sample intents are evaluation inputs, never branching rules.
+
+## Phase 4C boundaries
+
+- [Settings](src/genie/settings.ts) restrict inference to preapproved demo UUIDs. [Groq](src/genie/groq.ts) receives one interpretation request; ranking and amounts come from MCP. The previous paid adapter is isolated from web and CLI routing. [Quota](src/genie/quota.ts) serializes admission and settlement with transaction-scoped advisory locks on one shared PostgreSQL database. No credential, message or customer identifier in the ledger. Deny if capacity cannot be established; unknown outcomes retain their estimate. See [accounting](docs/GENIE-EVAL.md#capacity-and-data).
+- The [order controller](src/genie/checkout.ts) has no provider parameter. A dedicated MCP capability set validates preview, placement, tracking and cancellation; the shopping channel still rejects these tools. Only the server joins an opaque handle to the exact commerce confirmation and issuing session. The two claim timestamps serialize competing tabs and workers. No open SQL transaction during HTTP. The existing owner lock, snapshot comparison, catalogue locks and unique cart/proof keys remain decisive. Delegated placement and cancellation recheck the parent session under a shared lock after obtaining the owner lock. Revocation that wins that race stops the write; logout cannot undo a committed action.
+- The [migration](migrations/0005_genie_trust.sql) stores references rather than another copy of the destination, challenge or review. Proof consumption links to exactly one order. A failed response is reconciled by that link plus an authenticated track, never a latest-order guess. A crash after claiming but before dispatch can sacrifice a purchase opportunity: poll, inspect, then review again; no automatic resubmission. Existing REST and external MCP consumers keep their own explicit consent obligations. Web authentication plus an opaque event is not evidence that a human actually read the UI.

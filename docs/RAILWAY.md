@@ -1,8 +1,17 @@
 # Railway release runbook · Phase 3.1 simulation
 
-This describes the **deployed backend**. The local Phase 4A/4B code is not a Railway release. Leave Genie disabled; before any future enablement verify service-to-public-origin HTTPS re-entry without synthetic headers, project spending/abuse controls, privacy and token retention, and single-replica turn semantics. See the [agent boundary](PHASE4.md).
+This describes the **deployed backend**. The local Phase 4C code is not a Railway release. Leave Genie disabled; before any future enablement verify service-to-public-origin HTTPS re-entry without synthetic headers, project spending/abuse controls, privacy and token retention, and single-replica turn semantics. See the [agent boundary](PHASE4.md).
 
 **Deployed.** See [December 25 acceptance](ACCEPTANCE.md) for the production identifiers, evidence and unresolved release checks. This runbook distinguishes actual settings from instructions for an authorized future deployment. No billing change is authorized.
+
+## Future 4C rollout (not performed)
+
+The hosted acceptance baseline ends at 0003. Neither this runbook nor local tests authorize a deployment. Do not enable inference merely by provisioning a key. Leave GENIE_MODE off, do not set CLI flags or copy local URLs. Before any future authorized release:
+
+1. Back up and rehearse restore, inspect the journal and role grants, suspend scheduled maintenance. Run the reviewed compiled migrator once as owner: **0004** nullable parent-session FK first, **0005** [approval and quota tables](../migrations/0005_genie_trust.sql) next. No backfill, reseed, dropped columns or default inference. Existing MCP and session tokens stay valid. Plan for brief DDL locks.
+2. Reapply the reviewed [grant script](../scripts/railway-grants.sql) as owner **after** migration. Web needs SELECT/INSERT/UPDATE on both new tables, not DELETE. Cleanup needs SELECT(id,created_at) and DELETE on genie_approvals, SELECT/DELETE on groq_reservations; it need not see proof IDs or token hashes. Test readiness, real order flow and maintenance under restricted roles. Restore owner NOLOGIN, cleanup credentials and schedule. Do not run the new cleanup binary on the old schema.
+3. Deploy compatible binaries only after grants. Verify service-to-own-origin authentication over production-like HTTPS, per-route limits, same-origin session behavior, lost placement and restart recovery. Check logs for safe codes only. On failure roll back the web/job binaries together; leave additive tables and parent FK intact, preserve proof history, correct grants or forward-fix. Never delete the ledger to regain quota.
+4. The existing cleanup command now deletes up to 5,000 approval mappings older than 24 hours per run, and quota rows older than 25 hours after the latest timestamp/reset. Monitor backlog. Approval authority expires with the underlying five-minute proof, not the cleanup interval. Commerce snapshots/history retain existing policies. All inference consumers must share one persistent organization ledger; local evaluation and hosted databases **do not coordinate**. Never run both against one organization as independent budgets. Review retention, access, backup and abuse controls first. No provider secrets in jobs.
 
 ## Production settings
 

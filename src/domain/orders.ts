@@ -4,6 +4,7 @@ import type { Db } from '../db/client.ts';
 import { orders, orderItems, type OrderStatus } from '../db/schema.ts';
 import { databaseTime, lockUser } from './context.ts';
 import { DomainError } from './errors.ts';
+import { requireSession } from '../auth/tokens.ts';
 
 type Order = typeof orders.$inferSelect;
 const stages: { status: OrderStatus; fraction: number }[] = [
@@ -33,10 +34,11 @@ export function progress(order: Pick<Order, 'createdAt' | 'status' | 'cancelledA
 
 type Request = { kind: 'history' | 'latest' } | { kind: 'track' | 'cancel'; id: string };
 
-export function readOrders(db: Db, userId: string, request: Request) {
+export function readOrders(db: Db, userId: string, request: Request, parent?: string) {
   const id = request.kind === 'cancel' || request.kind === 'track' ? z.uuid().parse(request.id) : undefined;
   return db.transaction(async tx => {
     await lockUser(tx, userId);
+    if (request.kind === 'cancel') await requireSession(tx, userId, parent);
     const rows = await tx.select().from(orders).where(and(eq(orders.userId, userId), id ? eq(orders.id, id) : undefined))
       .orderBy(desc(orders.createdAt), desc(orders.id)).limit(request.kind === 'history' ? 25 : 1).for('update');
     if (!rows.length && request.kind !== 'history') throw new DomainError('NOT_FOUND');
