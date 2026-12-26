@@ -7,6 +7,7 @@ FROM base AS build
 RUN npm ci --include=dev --engine-strict --no-audit --no-fund
 COPY tsconfig*.json ./
 COPY src/ src/
+COPY web/ web/
 RUN npm run build
 
 FROM base AS runtime

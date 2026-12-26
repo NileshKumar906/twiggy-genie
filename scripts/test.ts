@@ -58,7 +58,9 @@ async function run() {
       await migrateDatabase(db);
       console.log('Clean PostgreSQL migration passed');
     } finally { await db.$client.end(); }
-    const args = process.argv[2] === '--genie-eval'
+    const args = ['--browser', '--demo'].includes(process.argv[2] ?? '')
+      ? ['--experimental-strip-types', 'scripts/browser-test.ts', process.argv[2]!]
+      : process.argv[2] === '--genie-eval'
       ? ['--experimental-strip-types', 'scripts/genie-eval.ts', ...process.argv.slice(3)]
       : process.argv[2] === '--benchmark'
       ? ['--experimental-strip-types', 'scripts/benchmark.ts', ...process.argv.slice(3)]

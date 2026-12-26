@@ -7,6 +7,7 @@ export const sensitive = /(?:bearer\s+|(?:sk-|gsk_)[\w-]{8,}|[\w-]{43,}|\b[\da-f
 const text = z.string().trim().min(1).max(1000).refine(s => !sensitive.test(s));
 const quantity = z.int().min(1).max(99);
 export const edit = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('meal'), index: z.int().min(0).max(2) }),
   z.strictObject({ action: z.literal('add'), dish_id: wire.dishId, quantity }),
   z.strictObject({ action: z.literal('set'), dish_id: wire.dishId, quantity }),
   z.strictObject({ action: z.literal('remove'), dish_id: wire.dishId }),

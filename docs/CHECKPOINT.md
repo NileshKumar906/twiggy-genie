@@ -1,4 +1,14 @@
-# Phase 4D · local checkpoint
+# Phase 5.1 · local checkpoint
+
+[Evidence, transmission boundaries and release blockers](PHASE5-1.md). 251 regression tests passed. Scripted official discovery 40/40; 17 direct simulated placements tracked, 23 stopped at clarification, alternative or no match. No new genuine inference.
+
+## Phase 5 · historical local checkpoint
+
+Based on 385c29d. [Storefront walkthrough](FRONTEND.md) and [Chrome harness](../scripts/browser-test.ts). No new migration or deployment. Strict checks and production builds, 245/245 regressions across 31 files, real local MCP ordering and scripted provider journeys. The ₹2,058 check reads zero order rows after approval one and one after deliberate reconfirmation. Lost edit and approval responses are reconciled without replay. Tests are separate from the persistent inference ledger.
+
+Next: Phase 6 independent evaluation and device/edge acceptance. No new genuine model result. Preserve the held-outs and the distinction between historical 3/5 model and 4/5 system performance. Require explicit operator authorization for inference or deployment.
+
+## Phase 4D · historical local checkpoint
 
 **Ready to start Phase 5 UI integration, not public release.** Working tree based on b6494b4 with prior uncommitted evaluation changes. No deployment or new migration. [Streaming guide](PHASE4.md#5-progressive-browser-turns-and-frontend-integration) and [browser types](../src/genie/browser.ts). Checkout remains separate. The model is still openai/gpt-oss-120b behind the existing Free-only opt-ins.
 

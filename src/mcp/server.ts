@@ -112,9 +112,13 @@ export function buildServer({ authInfo }: McpRequestContext, db: Db, secondsPerM
           dishes: r.dishes.filter(d => !q.eligible_only || d.eligible).map(dish) };
       });
     tool('add_to_cart', 'Increment quantity (default 1). After timeout view_cart before retry. Limits persist on success. To switch restaurants ask before using replace_cart=true.',
-      schema.add, schema.cart, 'replace', q => edit(q.replace_cart ? 'replace' : 'add', {
-        dishId: q.dish_id, restaurantId: q.restaurant_id, quantity: q.quantity, constraints: schema.toLimits(q),
-      }, q));
+      schema.add, schema.cart, 'replace', q => {
+        if (q.companion && q.replace_cart) throw new DomainError('INVALID_CONSTRAINT');
+        return edit(q.replace_cart ? 'replace' : 'add', {
+          dishId: q.dish_id, restaurantId: q.restaurant_id, quantity: q.quantity,
+          constraints: schema.toLimits(q), ...(q.companion ? { companion: q.companion } : {}),
+        }, q);
+      });
     tool('view_cart', 'Inspect your current items, INR total, effective limits, warnings and blocking reasons without changing anything.',
       schema.empty, schema.cart, 'read', () => viewCart(db, user).then(cart));
     tool('preview_order', 'Revalidate cart and create a five-minute confirmation_id, replacing prior previews. Show the summary and wait for explicit approval. Does not order.',

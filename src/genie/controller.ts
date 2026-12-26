@@ -1,3 +1,4 @@
+import { amendment } from './constraints.ts';
 import { performance } from 'node:perf_hooks';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -68,7 +69,19 @@ export async function execute(input: Turn, state: Conversation, provider: Provid
   const priorLimits = state.limits;
   try {
     cart = await call('view_cart', {});
-    if ('message' in input && /^show (?:my |the )?cart[.!?]?$/i.test(input.message))
+    const amend = 'message' in input && amendment(input.message);
+    if (amend && state.cart && !isDeepStrictEqual(cart, state.cart)) answer = clarify('cart');
+    else if (amend && Number(amend[1]) && cart.constraints.max_total !== undefined) {
+      if (!state.cart || !isDeepStrictEqual(cart, state.cart) || !cart.cart_revision) answer = clarify('cart');
+      else if (/actually[, ]+under/i.test('message' in input ? input.message : '') && cart.constraints.max_price) answer = clarify('budget');
+      else {
+        const max_total = Number(amend[1]);
+        cart = await call('update_order_constraints', { revise: true, max_total, expected_revision: cart.cart_revision });
+        state.limits.max_total = max_total;
+        answer = { kind: 'cart', message: 'Bag cap updated to ₹' + max_total + '. Items unchanged.' +
+          (cart.reasons.includes('ORDER_LIMIT') ? ' Reduce quantities before checkout.' : '') };
+      }
+    } else if ('message' in input && /^show (?:my |the )?cart[.!?]?$/i.test(input.message))
       answer = { kind: 'cart', message: cart.empty ? 'Your cart is empty.' : 'Current cart: ₹' + cart.total + '.' };
     else if (edit === 'ambiguous') answer = clarify('quantity');
     else if (edit === 'intent') answer = clarify('intent');
@@ -110,7 +123,9 @@ export async function execute(input: Turn, state: Conversation, provider: Provid
     state.previous = state.options[0];
   else delete state.previous;
   if (typeof edit !== 'object' || edit.action !== 'suggest' || !answer.options) delete state.replaceFrom;
-  if (!(answer.question === 'intent' && isDeepStrictEqual(cart, state.cart))) state.options = answer.options ?? [];
+  // Keep only the displayed, price-bound set after a confirmed add.
+  const selected = typeof edit === 'object' && (edit.action === 'add' || edit.action === 'meal') && answer.kind === 'cart';
+  if (!selected && !(answer.question === 'intent' && isDeepStrictEqual(cart, state.cart))) state.options = answer.options ?? [];
   state.cart = cart;
   if (answer.retained) state.retained = answer.retained;
   if (answer.question) state.pending = answer.question;

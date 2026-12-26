@@ -4,6 +4,12 @@
 !package-lock.json
 !tsconfig.json
 !tsconfig.build.json
+!tsconfig.web.json
+!web/*.tsx
+!web/*.ts
+!web/*.css
+!web/*.html
+!web/build.mjs
 !src/**/*.ts
 !migrations/*.sql
 !migrations/meta/*_snapshot.json

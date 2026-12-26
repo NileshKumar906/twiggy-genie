@@ -12,10 +12,10 @@
     "node": ">=22.17.0 <23"
   },
   "scripts": {
-    "dev": "node --watch --env-file-if-exists=.env --experimental-strip-types src/server.ts",
-    "build": "tsc -p tsconfig.build.json",
+    "dev": "npm run build:web && node --watch --env-file-if-exists=.env --experimental-strip-types src/server.ts",
+    "build": "tsc -p tsconfig.build.json && npm run build:web",
     "start": "node --env-file-if-exists=.env dist/server.js",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "node --experimental-strip-types scripts/test.ts",
     "benchmark": "npm test -- --benchmark",
     "test:unit": "vitest run tests/dataset.test.ts tests/policy.test.ts",
@@ -28,7 +28,10 @@
     "db:seed": "node --env-file-if-exists=.env dist/db/cli.js seed",
     "db:cleanup": "node --env-file-if-exists=.env dist/db/cli.js cleanup",
     "data:acquire": "node --experimental-strip-types scripts/acquire.ts",
-    "verify:data": "node --experimental-strip-types scripts/verify-data.ts"
+    "verify:data": "node --experimental-strip-types scripts/verify-data.ts",
+    "build:web": "node web/build.mjs",
+    "test:browser": "npm run build && node --experimental-strip-types scripts/test.ts --browser",
+    "demo": "npm run build && node --experimental-strip-types scripts/test.ts --demo"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.6.0",
@@ -45,11 +48,20 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@fontsource-variable/plus-jakarta-sans": "6.0.0",
     "@types/express": "5.0.6",
     "@types/node": "22.20.8",
     "@types/pg": "8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
     "csv-parse": "7.0.3",
     "drizzle-kit": "0.31.11",
+    "esbuild": "0.28.2",
+    "lucide-react": "1.96.0",
+    "playwright-core": "1.66.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
   }

@@ -12,7 +12,7 @@ import { describe, restaurantId } from './search.ts';
 const dishId = z.string().regex(/^D\d{4}$/);
 const line = { dishId, restaurantId: restaurantId.optional(), quantity: amount, constraints: restrictions.optional() };
 const commands = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('add'), ...line }),
+  z.strictObject({ action: z.literal('add'), ...line, companion: z.strictObject({ dishId, quantity: amount, price: amount }).optional() }),
   z.strictObject({ action: z.literal('set'), ...line }),
   z.strictObject({ action: z.literal('swap'), from: dishId, ...line }),
   z.strictObject({ action: z.literal('replace'), ...line }),
@@ -131,7 +131,15 @@ export function mutateCart(db: Db, userId: string, action: Action, input: unknow
       if (!positiveInteger(quantity)) throw new DomainError('QUANTITY_INVALID');
       lines.set(command.dishId, quantity);
     }
+    const second = command.action === 'add' ? command.companion : undefined;
+    if (second && command.action === 'add') {
+      const n = (lines.get(second.dishId) ?? 0) + second.quantity;
+      if (second.dishId === command.dishId || !positiveInteger(n)) throw new DomainError('INVALID_CONSTRAINT');
+      lines.set(second.dishId, n);
+    }
     const result = await assess(tx, state, restaurant, lines);
+    if (second && result.items.find(i => i.dishId === second.dishId)?.unitPrice !== second.price)
+      throw new DomainError('CART_CHANGED');
     if (guard?.expected_unit_price !== undefined && 'quantity' in command &&
       result.items.find(i => i.dishId === command.dishId)?.unitPrice !== guard.expected_unit_price)
       throw new DomainError('CART_CHANGED');

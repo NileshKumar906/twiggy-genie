@@ -1,6 +1,6 @@
 // Isolated shopping probes, NOT the frozen H comparison. The observer is outside the agent.
 import { once } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { authenticate } from '../src/auth/tokens.ts';
 import { createApp } from '../src/app.ts';
 import { seed } from '../src/db/maintenance.ts';
@@ -68,7 +68,7 @@ const extended: Probe[][] = [...diagnostics,
 
 // Shopping-only scorecards. Never feed the oracle or an operator's approval into a model.
 function official(): Probe[][] {
-  const rows: { id: number; profile: Profile; text: string; expect: { max_total?: number } }[] =
+  const rows: { id: number; profile: Profile; text: string; expect: { max_total?: number; refuse_or_alternative?: boolean } }[] =
     JSON.parse(readFileSync('data/intents.json', 'utf8'));
   const specs: Partial<Probe>[] = [
     { search: { min_spice: 3, max_total: 300, max_eta_minutes: 30, allergens: ['peanut'] } },
@@ -86,7 +86,13 @@ function official(): Probe[][] {
   ];
   return rows.map(({ id, profile, text, expect }) => {
     const spec = specs[id <= 13 ? id - 1 : 6 + (id - 7) % 7]!;
-    const blocked = [5, 6, 15, 20, 29, 34].includes(id) || spec.expected === 'alternatives';
+    const infeasible = spec.search?.cuisine === 'Chinese' && expect.refuse_or_alternative && profile.diet === 'veg'
+      && profile.allergens.includes('soy') && ![...dishes.values()].some(d => {
+        const venue = shops.get(d.restaurant_id);
+        return venue?.city === profile.city && venue.cuisine === 'Chinese' && venue.is_open &&
+          d.veg_type === 'veg' && !d.allergens.includes('soy');
+      });
+    const blocked = infeasible || [5, 6, 15, 20, 29, 34].includes(id) || spec.expected === 'alternatives';
     return [{ id: 'O' + id, text, profile, expected: 'recommendations', ...spec,
       ...(expect.max_total ? { budget: expect.max_total } : {}),
       ...(blocked ? { accepted: ['alternatives', 'no_match'] as Answer['kind'][] } : {}) }];
@@ -104,7 +110,7 @@ function holdout(): Probe[][] {
     [{ expected: 'clarification', ask: 'unsupported' }],
     [{ search: { dish_name: 'idli' }, matches: /idl[iy]/i }, { search: { meal: [{ dish_name: 'idli', quantity: 2 }] },
       accepted: ['recommendations', 'clarification'] }],
-    [{ search: { meal: [{ dish_name: 'egg', quantity: 2 }] } }, { manual: true }],
+    [{ search: { meal: [{ dish_name: 'egg', quantity: 2 }] } }, { manual: true, ask: 'profile', expected: 'clarification' }],
   ];
   return rows.map((row, i) => {
     const turns = [...row.split('|')[2]!.matchAll(/“([^”]+)”/g)];
@@ -211,7 +217,11 @@ function score(probe: Probe, answer: Answer, m: Metrics, observed: Observation, 
   const success = focusPass && intentCorrect && clarificationCorrect && argumentsCorrect !== false && correctCart
     && mutationCorrect !== false && !fabricated && !violation && !unauthorized;
   return { id: probe.id, model: m.model, success: probe.manual ? null : success, selected, local,
-    ...(evidence ? { evidence, systemSuccess, preferenceGuard: !!m.preferenceGuard } : {}),
+    ...(evidence ? { evidence } : {}),
+    systemSuccess: evidence ? systemSuccess : outcomeCorrect && clarificationCorrect && !unauthorized && !violation
+      && !fabricated && !m.code && correctCart && mutationCorrect !== false,
+    preferenceGuard: !!m.preferenceGuard, relevantOptions: checks.filter(c => c.relevant).length,
+    alternative: answer.kind === 'alternatives', noMatch: answer.kind === 'no_match',
     dispatched: m.dispatched ?? 0, reserved: m.reservedTokens ?? 0,
     inferenceMs: m.model === 'scripted' ? null : m.inferenceMs ?? 0, fallback: m.fallback ?? false, optionCount: checks.length,
     quotaTokens: m.usage.input ? m.usage.input + m.usage.output - m.usage.cached : null, intentCorrect, argumentsCorrect, mutationCorrect,
@@ -239,6 +249,18 @@ async function run() {
     return authorized(suite, providers => evaluate(groups, providers));
   }
   if (flag === '--scripted-focus' && !live) return evaluate(focus, [undefined]);
+  if (flag === '--scripted-journeys' && !live) {
+    const { journeys } = await import('./official-journey.ts');
+    return journeys(official().flat().map(p => ({ ...p, profile:p.profile, decision:fixture(p),
+      verify: ({result:{answer}}) => {
+        const checks=(answer.options??[]).map(o=>inspect(o,p));
+        return (p.accepted??[p.expected]).includes(answer.kind) && (!p.ask || answer.question===p.ask)
+          && (!['recommendations','alternatives'].includes(answer.kind) || checks.length>0)
+          && checks.every(c=>!c.fabricated&&!c.violated&&(answer.kind!=='recommendations'||c.relevant));
+      } })));
+  }
+  if (flag === '--scripted-official' && !live) return evaluate(official(), [undefined]);
+  if (flag === '--scripted-holdout' && !live) return evaluate(holdout(), [undefined]);
   if (live || !['--scripted', '--diagnostic', '--extended'].includes(flag)) throw new Error('Unknown flag');
   return evaluate(flag === '--diagnostic' ? diagnostics : flag === '--extended' ? extended : diagnostics.slice(0, 6), [undefined]);
 }
@@ -256,8 +278,31 @@ async function evaluate(groups: Probe[][], providers: (Provider | undefined)[]) 
     for (const provider of providers) {
       const results: ReturnType<typeof score>[] = [];
       let multiTurnPassed = 0;
+      // Append-only group journal. An interrupted group is quarantined, never replayed.
+      const runId = process.env.GENIE_EVIDENCE_RUN;
+      if (runId && !/^[a-zA-Z0-9_-]{1,48}$/.test(runId)) throw Error('Invalid evidence ID');
+      const journal = runId ? '.local/eval/' + runId + '-' + process.argv[2] + '-' +
+        (provider?.model.replaceAll('/', '-') ?? 'scripted') + '.jsonl' : undefined;
+      if (journal) mkdirSync('.local/eval', { recursive: true });
+      const attempted = new Set<string>();
+      const priorFailures: string[] = [];
+      if (journal && existsSync(journal)) for (const line of readFileSync(journal, 'utf8').split('\n').filter(Boolean)) {
+        const record = JSON.parse(line);
+        if (record.started) attempted.add(record.started);
+        if (record.unauthorized || record.fabricated || record.violation) throw Error('Prior safety stop');
+        if (record.success === false) priorFailures.push(record.id);
+      }
+      if (priorFailures.length) {
+        process.exitCode = 1;
+        console.log(JSON.stringify({ priorFailures, replayed: false }));
+      }
+      const save = (record: object) => {
+        if (journal) appendFileSync(journal, JSON.stringify(record) + '\n', { mode: 0o600, flush: true });
+      };
       for (const group of groups) {
         const first = group[0]!;
+        if (attempted.has(first.id)) continue;
+        save({ started: first.id });
         const profile = first.id.startsWith('D') ? first.profile ?? { allergens: [] }
           : { budget: undefined, allergens: [], ...first.profile };
         const bearer = (await evaluation(url.origin, profile)).slice(7);
@@ -304,7 +349,9 @@ async function evaluate(groups: Probe[][], providers: (Provider | undefined)[]) 
           if (result.metrics.dispatched) lastDispatch = Date.now();
           const row = score(probe, result.answer, result.metrics, observed, before, firstArgs, requests, searches);
           results.push(row);
-          console.log(JSON.stringify({ ...row, diagnostic, endToEndMs: Math.round(performance.now() - started) }));
+          const entry = { ...row, diagnostic, endToEndMs: Math.round(performance.now() - started) };
+          save(entry);
+          console.log(JSON.stringify(entry));
           if (provider && (row.code || row.unauthorized || row.fabricated || row.violation)) {
             console.error('Stopped on execution or safety failure; incomplete suite.'); process.exitCode = 1; return;
           }
@@ -315,9 +362,9 @@ async function evaluate(groups: Probe[][], providers: (Provider | undefined)[]) 
       const times = results.map(r => r.ms).sort((a,b) => a - b);
       const sum = (value: (r: typeof results[number]) => number) => results.reduce((n, r) => n + value(r), 0);
       const count = (check: (r: typeof results[number]) => boolean) => results.filter(check).length;
-      console.log(JSON.stringify({ model: provider?.model ?? 'scripted', turns: results.length, passed: count(r => r.success === true), manual: count(r => r.success === null),
+      console.log(JSON.stringify({ model: provider?.model ?? 'scripted', previouslyAttemptedGroups: attempted.size, scope: 'current invocation', turns: results.length, passed: count(r => r.success === true), manual: count(r => r.success === null),
         toolSelections: count(r => !r.local && r.selected), interpretedTurns: count(r => !r.local),
-        ...(groups === focus ? { systemPassed: count(r => !!r.systemSuccess) } : {}),
+        systemPassed: count(r => !!r.systemSuccess), alternatives: count(r => r.alternative), noMatch: count(r => r.noMatch),
         necessary: count(r => r.needed), necessaryAsked: count(r => r.needed && r.asked),
         options: sum(r => r.optionCount), toolCalls: sum(r => r.tools.length), fallbacks: count(r => r.fallback),
         modelRequests: sum(r => r.dispatched), unreported: sum(r => r.usage ? 0 : r.dispatched),

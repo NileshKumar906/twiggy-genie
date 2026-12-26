@@ -22,7 +22,9 @@ export function commerceRoutes(api: Router, db: Db, web: Web, json: RequestHandl
     if (action === 'clear' || action === 'remove') empty.parse(req.body ?? {});
     const body = action === 'remove' ? { dishId: req.params.id } : req.body ?? {};
     if (['add', 'set', 'replace', 'swap'].includes(action)) z.string().parse(body.restaurantId);
-    res.json(await mutateCart(db, userId, action, body));
+    const revision = req.get('X-Cart-Revision');
+    res.json(await mutateCart(db, userId, action, body, revision === undefined ? undefined :
+      { expected_revision: z.string().regex(/^[a-f0-9]{64}$/).parse(revision) }));
   });
   api.post('/cart/items', json, edit('add'));
   api.put('/cart/items', json, edit('set'));

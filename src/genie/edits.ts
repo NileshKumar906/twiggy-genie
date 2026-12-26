@@ -18,8 +18,12 @@ function selection(option?: Option) {
 export function command(input: Turn, state: Conversation): Edit | 'ambiguous' | 'intent' | undefined {
   if ('edit' in input) return input.edit;
   if ('browse' in input) return;
-  const text = input.message.toLowerCase().replace(/[.!]$/, '').replace(/\s+/g, ' ')
-    .replace(/^(?:please|actually|bhai),? /, '');
+  const text = input.message.toLowerCase().replaceAll('’', "'").replace(/[.!]$/, '').replace(/\s+/g, ' ')
+    .replace(/^(?:please|actually|bhai),? /, '')
+    .replace(/^i(?:'ll| will) take /, 'add ').replace(/ please$/, '')
+    .replace(/^(?:yeh|ye|isko) add kar do$/, 'add it')
+    .replace(/^([a-z ]+) add kar do$/, 'add $1').replace(/^([a-z ]+) hata do$/, 'remove $1')
+    .replace(/^add wahi ek aur$/, 'wahi ek aur add kar do');
   const cart = state.cart?.items ?? [];
   const unique = state.options.length === 1 ? selection(state.options[0]) : undefined;
   if (/^give me (?:[1-9]\d?|one|two|three|four|five|six|seven|eight|nine) of (?:those|these)$/.test(text))
@@ -28,10 +32,18 @@ export function command(input: Turn, state: Conversation): Edit | 'ambiguous' | 
     const dish_id = selection(state.previous);
     return dish_id ? { action: 'add', dish_id, quantity: 1, previous: true } : 'ambiguous';
   }
-  const add = /^add (?:(one|two|three|four|five|six|seven|eight|nine|[1-9]\d?) (?:of )?)?(?:the )?(first|second|third|this|that|those|these|d\d{4})(?: one| option| (?:displayed )?dish)?(?: to (?:my )?cart)?$/.exec(text);
+  const meal = /^add (?:the )?(?:(first|second|third|this|that) )?(?:meal|combo|combination|meal combination)$/.exec(text);
+  if (meal) {
+    const index = ordinal(meal[1] ?? '');
+    const i = index >= 0 ? index : state.options.length === 1 ? 0 : -1;
+    return state.options[i]?.type === 'meal' ? { action: 'meal', index: i } : 'ambiguous';
+  }
+  const add = /^add (?:(one|two|three|four|five|six|seven|eight|nine|[1-9]\d?) (?:of )?)?(?:the )?(first|second|third|it|this|that|those|these|d\d{4})(?: one| option| (?:displayed )?dish)?(?: to (?:my )?cart)?$/.exec(text);
   if (add) {
     const target = add[2]!;
     const index = ordinal(target);
+    const chosen = index >= 0 ? index : state.options.length === 1 && /^(it|this|that)$/.test(target) ? 0 : -1;
+    if (!add[1] && state.options[chosen]?.type === 'meal') return { action: 'meal', index: chosen };
     const dish_id = target.startsWith('d') ? target.toUpperCase() : index >= 0 ? selection(state.options[index]) : unique;
     if (!dish_id || (!add[1] && /^(those|these)$/.test(target))) return 'ambiguous';
     return { action: 'add', quantity: number(add[1] ?? 'one'), dish_id };
@@ -43,6 +55,17 @@ export function command(input: Turn, state: Conversation): Edit | 'ambiguous' | 
     const dish_id = target.startsWith('d') ? target.toUpperCase() :
       ordinal(target) >= 0 ? cart[ordinal(target)]?.dish_id : state.lastEdited;
     return dish_id ? { action: 'remove', dish_id } : 'ambiguous';
+  }
+  const named = /^(add|remove) (?:the )?([a-z][a-z ()-]*?)(?: (?:to|from) (?:my )?cart)?$/.exec(text);
+  if (named && !/\b(?:or|and|not|except|without|never|don't|two|three)\b/.test(named[2]!)) {
+    const candidates = named[1] === 'remove' ? cart : state.options.flatMap(o => o.type === 'dish' ? [o.dish] : []);
+    const normalize = (s: string) => s.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+    const name = normalize(named[2]!);
+    const exact = candidates.filter(c => normalize(c.name ?? '') === name);
+    const hits = exact.length ? exact : candidates.filter(c => (' '+normalize(c.name ?? '')+' ').includes(' '+name+' '));
+    if (hits.length === 1) return named[1] === 'remove' ? { action: 'remove', dish_id: hits[0]!.dish_id }
+      : { action: 'add', dish_id: hits[0]!.dish_id, quantity: 1 };
+    if (hits.length || state.options.length || cart.length) return 'ambiguous';
   }
   const suggest = /^replace (?:the )?(that|it|first|second|third)(?: item| dish| one)? with (?:a )?cheaper (?:veg|vegetarian) option$/.exec(text);
   if (suggest) {
@@ -96,6 +119,23 @@ export async function applyEdit(call: Commerce['call'], state: Conversation, car
   change: Edit, observe: (cart: Cart) => void): Promise<Answer> {
   if (!state.cart) return clarify('selection');
   if (!isDeepStrictEqual(cart, state.cart)) return clarify('cart');
+  if (change.action === 'meal') {
+    const option = state.options[change.index];
+    if (option?.type !== 'meal') return clarify('selection');
+    const [first, second] = option.meal.items;
+    if (!first || option.meal.items.length > 2) return clarify('selection');
+    const limits = { ...state.limits };
+    for (const key of state.retained ?? []) delete limits[key as keyof typeof limits];
+    const result = await call('add_to_cart', { ...guard(cart), ...limits, restaurant_id: option.restaurant.restaurant_id,
+      dish_id: first.dish_id, quantity: first.quantity, expected_unit_price: first.unit_price,
+      ...(second ? { companion: { dishId: second.dish_id, price: second.unit_price, quantity: second.quantity } } : {}) });
+    observe(result);
+    if (result.cart_version !== cart.cart_version + 1 || option.meal.items.some(i =>
+      result.items.find(l => l.dish_id === i.dish_id)?.quantity !== i.quantity + (cart.items.find(l => l.dish_id === i.dish_id)?.quantity ?? 0)))
+      throw new CommerceFailure('MCP_CONTRACT');
+    delete state.lastEdited;
+    return { kind: 'cart', message: 'Meal added together. Bag total: ₹' + result.total + '.' };
+  }
   if (change.action === 'suggest') return replacements(call, state, cart, change.from);
   if (change.action === 'spicy') {
     if (!cart.restaurant) return clarify('selection');

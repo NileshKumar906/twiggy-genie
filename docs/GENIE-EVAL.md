@@ -1,5 +1,7 @@
 # Genie 4C · evidence and evaluation
 
+**Phase 5.1:** [scripted official results, session journeys, evidence resumption and transmission manifest](PHASE5-1.md). Historical model results below are not new measurements.
+
 Do not pool these results with the [unchanged frozen comparison protocol](EVALUATION.md). Live evidence: one synthetic smoke, one interrupted run and one complete five-case development retest. No live generalization score. The six-case script uses development examples, not a blind validation set.
 
 ## Operator-observed live smoke · Phase 4C

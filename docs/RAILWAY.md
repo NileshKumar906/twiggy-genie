@@ -1,6 +1,8 @@
 # Railway release runbook · Phase 3.1 simulation
 
-This describes the **deployed backend**. The local Phase 4C code is not a Railway release. Leave Genie disabled; before any future enablement verify service-to-public-origin HTTPS re-entry without synthetic headers, project spending/abuse controls, privacy and token retention, and single-replica turn semantics. See the [agent boundary](PHASE4.md).
+This describes the **deployed backend**. The local Phase 5 code is not a Railway release. Leave Genie disabled; before any future enablement verify service-to-public-origin HTTPS re-entry without synthetic headers, project spending/abuse controls, privacy and token retention, and single-replica turn semantics. See the [agent boundary](PHASE4.md).
+
+**Future frontend acceptance only, not performed.** The same multi-stage image builds web/ with dev dependencies and copies dist/web into the runtime. No separate site, origin, port, runtime npm install or new Phase 5 migration. Retain the existing migration and data gates below. Before release build the image, validate root CSP, same-origin cookies, static JS/CSS/font responses, API 404s, probes, evaluator tokens, MCP, progressive flush/disconnect and checkout recovery through the real edge. Test manual ordering with inference off. See [browser procedure and restricted evaluator access](FRONTEND.md). Do not enable live assistance as part of shipping assets.
 
 **Deployed.** See [December 25 acceptance](ACCEPTANCE.md) for the production identifiers, evidence and unresolved release checks. This runbook distinguishes actual settings from instructions for an authorized future deployment. No billing change is authorized.
 

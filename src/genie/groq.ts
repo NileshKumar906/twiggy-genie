@@ -52,7 +52,8 @@ export function groq(env: NodeJS.ProcessEnv, reserve: Reserve, send: typeof fetc
           { role: 'tool', tool_call_id: call.id, content: result },
         ])],
       tools: tools.map(({ name, description, parameters }) => ({ type: 'function',
-        function: { name, description, parameters } })),
+        function: { name, description, parameters: JSON.parse(JSON.stringify(parameters,
+            (k, value) => k === 'description' && typeof value === 'string' && /^(Integer Indian rupees|Inclusive |Additional exclusions;|Search intersects)/.test(value) ? undefined : value)) } })),
       tool_choice: 'required', parallel_tool_calls: false,
     });
     // Budget a byte per token plus chat framing, with no speculative cache credit.

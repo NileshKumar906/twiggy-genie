@@ -136,6 +136,14 @@ export function createApp(env: NodeJS.ProcessEnv, provider?: Provider,
     }
   }));
 
+  // Only the built client is public. Never use an SPA catch-all over API/MCP paths.
+  app.get('/', (_req, res) => {
+    res.set({ 'Content-Security-Policy': "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+      'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    res.sendFile('index.html', { root: 'dist/web' });
+  });
+  app.use('/assets', express.static('dist/web/assets', { index: false, redirect: false, dotfiles: 'deny',
+    setHeaders: res => res.setHeader('X-Content-Type-Options', 'nosniff') }));
   app.use((_req, res) => { res.status(404).json({ error: 'NOT_FOUND' }); });
   const onError: ErrorRequestHandler = (error: unknown, req, res, _next) => {
     if (res.headersSent) { res.destroy(); return; }

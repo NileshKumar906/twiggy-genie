@@ -1,4 +1,10 @@
-# Architecture · Phase 4C
+# Architecture · Phase 5 (local)
+
+## Same-origin client
+
+Express serves the built React entry at GET / and public files only under /assets, behind the existing host/origin checks. No wildcard HTML rewrite. The root document restricts resources, forms and connections to self and denies framing. The browser uses ordinary session cookies, never MCP bearer tokens. [Frontend integration](docs/FRONTEND.md) maps components, commands and failure states.
+
+The workspace owns transient chat and selection state. The server owns availability, constraints, prices, eligibility, cart revisions and order state. Displayed meal choices remain available across successful explicit line adds, with an explicit Add meal action for atomic paired writes. See [Phase 5.1](docs/PHASE5-1.md). Optional X-Cart-Revision on REST cart edits forwards the existing revision guard for UI clear. Checkout is a separate dialog and command channel; no approval reference enters chat. PostgreSQL-backed status recovery never replays a lost approval.
 
 Railway runs one public Express replica with an eight-connection PostgreSQL pool. A separate private scheduled process uses one connection, performs bounded cleanup and exits. The local agent is an optional module of the same Express service, not a worker or a production deployment. HTTP transport state is not user state. See [API contracts](README.md) and [deployed settings](docs/RAILWAY.md#production-settings).
 

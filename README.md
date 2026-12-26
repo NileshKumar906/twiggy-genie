@@ -1,10 +1,14 @@
-# Twiggy Genie · Phase 4D (local)
+# Twiggy Genie · Phase 5.1 (local)
 
-**The hosted service remains Phase 3.1**, accepted on 25 December 2026 for simulated commerce over public HTTPS. This checkout adds opt-in Groq Free interpretation and an authenticated, model-independent checkout API, not a React frontend. The [browser streaming guide](docs/PHASE4.md#5-progressive-browser-turns-and-frontend-integration) covers authenticated progress, cancellation and the typed client. See the [five-case live development result](docs/GENIE-EVAL.md#instrumented-groq-free-retest--before-4d), not an availability or generalization guarantee.
+[Competition readiness, coverage matrix and operator guide](docs/PHASE5-1.md)
+
+**The hosted service remains Phase 3.1**, accepted on 25 December 2026 for simulated commerce over public HTTPS. This checkout adds a same-origin React storefront, opt-in Groq Free interpretation and model-independent checkout. The storefront is not deployed. The [browser streaming guide](docs/PHASE4.md#5-progressive-browser-turns-and-frontend-integration) covers authenticated progress, cancellation and the typed client. See the [five-case live development result](docs/GENIE-EVAL.md#instrumented-groq-free-retest--before-4d), not an availability or generalization guarantee.
 
 [Production evidence and open release checks](docs/ACCEPTANCE.md) · [Railway runbook](docs/RAILWAY.md) · [Architecture](ARCHITECTURE.md) · [AI use](AI_USAGE.md) · [Genie walkthrough](docs/PHASE4.md)
 
 ## Try Genie locally
+
+**[Frontend walkthrough and browser verification](docs/FRONTEND.md)** · With dependencies, verified data and PostgreSQL tools installed, run `npm.cmd run demo`. Open the printed loopback URL, create a synthetic ordinary account and select **Browse food**. This disposable demo uses no inference and no persistent database. Press Enter to stop. Run `npm.cmd run test:browser` with Chrome for controlled progressive discovery, failure recovery and complete simulated ordering. The evaluator bearer flow below is for MCP clients, not browser sign-in.
 
 After the setup below, `npm.cmd run eval:genie` runs six **scripted** development probes through the real SDK, HTTP server and throwaway PostgreSQL. No API key or paid calls. Run `npm.cmd test -- tests/genie` for the controller, provider fixtures, authenticated web path and safety cases. [Evidence, smoke gate and held-outs](docs/GENIE-EVAL.md).
 

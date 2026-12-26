@@ -47,6 +47,7 @@ export const menuInput = z.strictObject({ restaurant_id: restaurantId, eligible_
 const line = { dish_id: dishId, restaurant_id: restaurantId.optional(), quantity, expected_revision,
   expected_unit_price: rupees.optional().describe('Refuse a changed catalogue price; never sets the price.') };
 export const add = z.strictObject({ ...line, quantity: quantity.default(1), ...limits,
+  companion: z.strictObject({ dishId, quantity, price: rupees }).optional().describe('Second line of one approved meal, price checked atomically. Not with replace_cart.'),
   replace_cart: z.boolean().optional().describe('Only with explicit approval: atomically replace ALL lines, retaining limits.') });
 export const set = z.strictObject(line);
 export const swap = z.strictObject({ ...line, from_dish_id: dishId });

@@ -14,13 +14,12 @@ Use the recent query for follow-ups; preserve constraints. Include every request
 unsupported allergens. Do not infer labelled safety from a name. For allergies without a named
 exclusion clarify allergy. Diet, budget, spice 0-5 and ETA are filters. Mild: max_spice 2;
 teekha: min_spice 3. Use INR max_total for a whole budget, max_price for per item.
-Send only stated filters. Omit optional defaults; never invent a diet, sort or budget.
-Leave sort absent for ordinary discovery and budget caps. Sort by price only for an explicit
-cheaper/affordable ranking. Mild needs only a ceiling, not a minimum.
+Only stated filters. Omit defaults; never invent restrictions. Sort price only if asked for
+cheapest/affordable; not for a cap. Mild has no floor.
 If the user is undecided with no direction or torn between meal types, clarify preference.
 Broad requests to browse availability, see popular choices or be surprised are actionable.
 Use a broad dish_name unless the user requires the literal full name. Put all excluded labels
-in one allergens array, including exclusions joined by "or" or "aur". Kam teekha means mild.
+in allergens, including lists with or/aur. Not disliked dishes. Kam teekha means mild.
 Use exact restaurant_name when named. No substitutes means alternatives=false. Use meal slots for
 combinations or multiples: two distinct dishes = two slots; two of one = one slot quantity 2.
 Never put dish_name at top level with meal. Affordable: sort price; fastest: eta.
@@ -81,6 +80,12 @@ function describe(options: Option[], r: Search) {
   return intro + 'Matches: ' + criteria.join(', ') + '. '
     + (first.type === 'meal' ? 'New meal totals exclude the cart; portions are unknown. ' : 'Prices are per item. ')
     + (r.retained.length ? 'Stricter saved or cart limits retained. ' : '') + caution;
+}
+
+// Require a named family for meal substitutions, never replace a requested
+// main with an arbitrary cheap pair. Unknown families keep their original term.
+function family(name?: string) {
+  return name?.toLowerCase().match(/\b(biryani|curry|noodle|pizza|burger|dosa|sandwich|roll|thali|pasta|paratha|idli|rice)s?\b/)?.[1];
 }
 
 async function optionsFor(call: Commerce['call'], r: Search, alternatives: boolean,
@@ -166,12 +171,13 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
     return clarify(declared.question);
   }
   state.limits = declared.limits;
-  const context = JSON.stringify({ history: state.history.slice(-2).map(({ user }) => ({ user })), pending: state.pending,
-    previous: state.options.map(o => o.type === 'dish' ? { dish: o.dish.name, price: o.dish.price,
+  const context = JSON.stringify({ history: provider.localRanking ? undefined : state.history.slice(-2).map(({ user }) => ({ user })), pending: state.pending,
+    previous: provider.localRanking ? (state.options.length || undefined) : state.options.map(o => o.type === 'dish' ? { dish: o.dish.name, price: o.dish.price,
       restaurant: o.restaurant.name } : { items: o.meal.items.map(i => i.name), total: o.meal.total }),
-    filters: state.lastQuery, limits: state.limits,
+    filters: state.lastQuery && { ...state.lastQuery, include_closed: undefined, limit: undefined },
+    limits: Object.keys(state.limits).length ? state.limits : undefined,
     preferences: { ...cart.effective, unsupported_allergens: cart.effective.unsupported_allergens.length },
-    cart: cart.items.map(({ dish_id, quantity }) => ({ dish_id, quantity })),
+    cart: provider.localRanking ? cart.items.map(i => i.quantity) : cart.items.map(({ dish_id, quantity }) => ({ dish_id, quantity })),
     total: cart.total, message });
   const steps: ModelRequest['steps'] = [];
   if (!filtersOnly && sensitive.test(context)) throw new ProviderFailure('MODEL_UNAVAILABLE');
@@ -220,19 +226,42 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
       return clarify('preference');
     }
     if (declared.corrected) query.max_total = state.limits.max_total;
+    if (declared.limits.max_price && !declared.limits.max_total && query.max_total === declared.limits.max_price &&
+        /\b(?:each|per item)\b/i.test(message)) delete query.max_total;
     const limits = combine(state.limits, wire.constraints.strip().parse(query));
     if (!limits) return clarify('change');
     const filters = { ...query, ...limits, include_closed: true, limit: 5 };
-    result = await call('search_restaurants', filters);
+    const dinner = !!query.meal && query.meal.every(slot => !slot.dish_name) && /\b(?:dinner|lunch)\b/i.test(message) && !query.sort;
+    if (dinner) filters.sort = 'rating';
+    const prefer = cart.restaurant && !query.restaurant_id && !query.restaurant_name && !query.restaurant_contains;
+    const nearby = prefer ? await call('search_restaurants', { ...filters, restaurant_id: cart.restaurant!.restaurant_id }) : undefined;
+    result = nearby && (nearby.matches.length || nearby.combinations?.length) ? nearby : await call('search_restaurants', filters);
     state.limits = limits;
     state.lastQuery = filters;
     const allow = alternatives && !/\b(?:no (?:substitut\w*|alternatives?)|exact only)\b/i.test(message);
     let source = result;
     // Only change the named dishes, not the venue, quantities or any hard filters.
     if (allow && result.meal_status && !result.combinations?.length && query.meal?.some(slot => slot.dish_name)) {
-      source = await call('search_restaurants', { ...state.lastQuery, meal: query.meal.map(({ quantity }) => ({ quantity })) });
+      source = await call('search_restaurants', { ...state.lastQuery, meal: query.meal.map(({ quantity, dish_name }) =>
+        ((query.restaurant_id || query.restaurant_name) && /alternatives? welcome/i.test(message)
+          ? { quantity } : { quantity, dish_name: family(dish_name) ?? dish_name })) });
     }
-    choices = await optionsFor(call, source, allow, source !== result);
+    const substituted = source !== result;
+    if (dinner && source.combinations) {
+      const seen = new Set<string>();
+      const mains = /\b(?:rice|biryani|roti|naan|thali|curry|dal|dosa|noodles|paratha|kulcha)\b/i;
+      const ranked = [...source.combinations].sort((a,b) =>
+        Number(b.items.some(i => mains.test(i.name ?? ''))) - Number(a.items.some(i => mains.test(i.name ?? ''))));
+      source = { ...source, combinations: ranked.filter(m => {
+        const key = m.items.map(i => i.name?.replace(/\s*\(.+\)$/, '')).sort().join('|');
+        if (seen.has(key)) return false;
+        seen.add(key); return true;
+      }) };
+    }
+    choices = await optionsFor(call, source, allow, substituted);
+    const requested = family(query.dish_name);
+    if (requested && !result.matches.length && !query.restaurant_id && !query.restaurant_name)
+      choices = choices.filter(o => o.type === 'dish' && family(o.dish.name) === requested);
     if (!choices.length) return { kind: 'no_match', message: explain(result, false) + ' ' + questionsForMiss(result),
       constraints: result.effective, excluded: result.excluded, retained: result.retained,
       closed: result.unavailable, mealStatus: result.meal_status, question: 'change' };
@@ -253,6 +282,7 @@ function undecided(message: string) {
   const text = message.toLowerCase().replaceAll('\u2019', "'").replace(/[.,!?]+/g, ' ').trim().replace(/\s+/g, ' ');
   if (/\b(show|popular|recommend|surprise|available|nearby|affordable|cheapest|anything)\b/.test(text)) return false;
   if (/\b(?:not sure|undecided|can't decide) (?:whether|between)\b.+\b(?:or|and)\b/.test(text)) return true;
+  if (/^(?:please )?(?:something|kuch) (?:nice|good|accha|achha)(?: to eat)?$/.test(text)) return true;
   const vague = text.replace(/\b(?:h+m+|maybe|please|just|something|some|food|to eat|for dinner|for lunch)\b/g, '')
     .trim().replace(/\s+/g, ' ');
   return /^(?:i (?:don't|do not) know what (?:i want|to eat)|help me (?:decide|choose)(?: what(?: to eat)?)?|(?:i'm |i am )?not sure(?: what(?: i want)?)?|i can't decide)$/.test(vague);

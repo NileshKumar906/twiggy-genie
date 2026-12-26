@@ -1,5 +1,13 @@
 # AI-assisted work
 
+## Phase 5.1
+
+Codex checked the supplied reviewer claims against the local catalogue, implemented and exercised bounded interpretation, meal transactions, UI and evaluation refinements. [Results and limitations](docs/PHASE5-1.md). Scripted decisions and simulated human checkout events, no external inference.
+
+## Phase 5 · local frontend
+
+Codex implemented the React/TypeScript client, original SVG category art, responsive CSS and local build, reviewed real Chrome screenshots, and added disposable browser journeys with scripted provider decisions, HTTP fault injection, axe checks and actual authenticated MCP commerce. It connected revision-guarded clear and retained selectable meal lines after explicit adds. These are product integration checks, not evidence of improved model intelligence. No live inference, paid services, deployment, production writes or official dataset edits.
+
 ## Phase 0
 
 Codex inspected the repository and official dataset; checked SDK documentation, registry metadata and installed exports; implemented TypeScript setup, a temporary bearer-protected Express/MCP spike, offline dataset verification, tests and documentation. Live SDK, Inspector CLI and web checks ran. A raw legacy test was corrected to read actual SSE rather than assuming JSON. The initial shared token is no longer accepted.
