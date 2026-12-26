@@ -75,17 +75,22 @@ test('a higher or lower total amends only the observed bag and never the profile
   expect((await a.call('/profile')).defaultBudget).toBe(500);
 });
 
-test('per dish currency, grounded ordinals and unique names', async () => {
+test('per-dish cap permits two units above the individual price ceiling', async () => {
   query = { restaurant_id: 'R001', dish_name: 'dosa', max_total: 300 };
   const list = await say('dosa under 300 rupees each');
   expect(list.answer.constraints.max_price).toBe(300);
   expect(list.answer.constraints.max_total).toBeUndefined();
   const added = await say("I'll take the first one", list);
   expect((await say('make it two', added)).cart.total).toBeGreaterThan(300);
-  await a.clear();
+});
+
+test('unique dish names resolve for both add and remove', async () => {
   query = { restaurant_id: 'R001', dish_name: 'Mysore Masala Dosa', exact_dish: true };
   const one = await say('Add the dosa', await say('show Mysore masala dosa'));
   expect((await say('Remove the dosa', one)).cart.empty).toBe(true);
+});
+
+test('grounded ordinals remain selectable after adding the first dish', async () => {
   query = { restaurant_id: 'R001' };
   const first = await say('Add the first one', await say('show the menu'));
   expect((await say('Add the second one', first)).cart.items).toHaveLength(2);
