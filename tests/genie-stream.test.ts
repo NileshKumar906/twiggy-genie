@@ -22,7 +22,11 @@ const headers = (key: string = randomUUID()) => ({ 'Idempotency-Key': key });
 const send = (body: object, key?: string, cookie = a.cookie) => f.api(path, 'POST', body, cookie, headers(key));
 const query = { message: 'find dosa' };
 const frames = (raw: string) => raw.trim().split('\n\n').map(s => JSON.parse(s.slice(6)) as GenieEvent);
-beforeEach(() => { respond = decide; });
+beforeEach(async () => {
+  // Keep the real per-IP turn limit, but don't inherit other tests' requests or polling retries.
+  await f.restart('3');
+  respond = decide;
+});
 afterEach(() => { vi.restoreAllMocks(); });
 
 test('real HTTP flushes verified progress while inference waits; same owner busy, duplicate refused, other account isolated', async () => {

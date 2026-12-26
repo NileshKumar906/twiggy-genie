@@ -27,6 +27,8 @@ export function amendment(text: string) {
 
 export function interpret(message: string, previous: Limits, pending?: Question): Interpretation {
   const text = message.toLowerCase().replaceAll('’', "'").replace(/\s+/g, ' ')
+    // Consume negated heat adjectives before the generic "<ingredient> nahi" rule.
+    .replace(/\b(?:(?:zyada|zyaada|jyada|bahut) )?(?:spicy|teekha|tikha) nahin?\b/g, 'mild')
     .replace(/\b(?:moongfali|mungfali)\b/g, 'peanut').replace(/\bnon[- ]veg(?:etarian)?\b/g, 'nonveg');
   const ambiguousDiet = /\b(?:not|isn't|aren't|don't need|don't want) (?:a |strictly )?(?:veg(?:etarian)?|nonveg|jain)\b/.test(text)
     || /\bno (?:veg(?:etarian)?|jain)\b/.test(text)

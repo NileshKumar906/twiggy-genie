@@ -3,6 +3,26 @@ import { beforeEach, expect, test } from 'vitest';
 import { shop } from './shop.ts';
 import type { ModelRequest, Proposal } from '../src/genie/provider.ts';
 import { interpret } from '../src/genie/constraints.ts';
+import { evaluateDish, mergeConstraints } from '../src/domain/policy.ts';
+
+const mildRequest = 'Kuch South Indian suggest karo, zyada spicy nahi.';
+test('negated heat is not an allergy; synthetic saved and unsupported exclusions still apply', () => {
+  const profile = { diet: 'veg', allergens: ['dairy','peanut','tree_nut'], unsupportedAllergens: [], defaultBudget: null } as const;
+  const dish = { veg_type: 'veg', jain_friendly: true, allergens: [] } as const;
+  for (const text of [mildRequest, 'Spicy nahi', 'Jyada tikha nahin', 'Bahut teekha nahi']) {
+    const { limits } = interpret(text, {});
+    expect(limits).toEqual({ max_spice: 2 });
+    const effective = mergeConstraints(profile, { allergens: limits?.allergens ?? [] });
+    expect(evaluateDish(dish, effective).eligible).toBe(true);
+    for (const label of profile.allergens)
+      expect(evaluateDish({ ...dish, allergens: [label] }, effective).eligible).toBe(false);
+  }
+  const mixed = interpret('No soy, zyada spicy nahi, sesame nahi', { max_spice: 1, allergens: ['egg'] });
+  expect(mixed.limits).toEqual({ max_spice: 1, allergens: ['egg','soy','sesame'] });
+  const blocked = mergeConstraints(profile, { allergens: mixed.limits?.allergens ?? [] });
+  expect(evaluateDish(dish, blocked).reasons).toContain('UNSUPPORTED_ALLERGEN');
+  expect(interpret('spicy allergy', {}).limits?.allergens).toEqual(['spicy']);
+});
 
 const steps: Proposal[] = [];
 test('postfixed total maximum is a backstop, not a per-item cap', () => {
@@ -24,6 +44,17 @@ function choice(filters: object, choices: number[] = [1]) {
 }
 const say = (message: string, prior?: { continuation: string }) =>
   a.call('/genie', 'POST', { message, continuation: prior?.continuation });
+
+test('Hinglish heat ceiling reaches the model and MCP without a fourth profile exclusion', async () => {
+  const allergens = ['dairy', 'peanut', 'tree_nut'];
+  await a.profile({ allergens });
+  choice({ cuisine: 'South Indian' });
+  const result = await say(mildRequest);
+  expect(JSON.parse(seen[0]!.context).limits).toEqual({ max_spice: 2 });
+  expect(result.answer.constraints).toMatchObject({ allergens, unsupported_allergens: [], max_spice: 2 });
+  expect(result.answer.kind).toBe('recommendations');
+  expect((await a.call('/profile')).allergens).toEqual(allergens);
+});
 
 test('display order, not catalogue order: explicit ordinal, Hinglish increment and absolute correction', async () => {
   choice({ dish_name: 'dosa' }, [2, 1]);
