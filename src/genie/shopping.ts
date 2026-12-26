@@ -1,7 +1,8 @@
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import * as wire from '../mcp/schemas.ts';
 import { clarify, question, sensitive, type Answer, type Conversation, type Metrics, type Option } from './contracts.ts';
-import { combine, interpret } from './constraints.ts';
+import { combine, ground, interpret } from './constraints.ts';
 import { CommerceFailure, type Cart, type Commerce, type Search } from './mcp.ts';
 import { proposal, ProviderFailure, type Provider, type ModelRequest } from './provider.ts';
 
@@ -67,7 +68,7 @@ function explain(r: Search, alternative: boolean) {
   return facet ? 'No eligible match for that ' + facet + '.' : 'No eligible match in the saved city.';
 }
 const caution = 'Catalogue labels only; ingredients and cross-contact are not verified.';
-function describe(options: Option[], r: Search) {
+function describe(options: Option[], r: Search, guessed?: string[]) {
   const e = r.effective;
   const criteria = [e.diet, e.allergens.length ? 'excluding labelled ' + e.allergens.join(', ') : '',
     e.max_total && '₹' + e.max_total + ' total cap', e.max_price && '₹' + e.max_price + ' each',
@@ -76,7 +77,9 @@ function describe(options: Option[], r: Search) {
     e.min_spice !== undefined && 'spice ≥ ' + e.min_spice].filter(Boolean);
   const first = options[0]!;
   const facets = [...new Set(options.map(o => o.differs).filter(Boolean))];
-  const intro = first.differs ? explain(r, true) + ' Different ' + facets.join(' or ') + '; review before choosing. ' : '';
+  const intro = guessed ? 'I read this as a specific ' + (guessed.includes('cuisine') ? 'cuisine' : 'dish')
+    + ' and found no eligible match. Without that filter, these fit your limits; review before choosing. '
+    : first.differs ? explain(r, true) + ' Different ' + facets.join(' or ') + '; review before choosing. ' : '';
   return intro + 'Matches: ' + criteria.join(', ') + '. '
     + (first.type === 'meal' ? 'New meal totals exclude the cart; portions are unknown. ' : 'Prices are per item. ')
     + (r.retained.length ? 'Stricter saved or cart limits retained. ' : '') + caution;
@@ -183,6 +186,7 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
   if (!filtersOnly && sensitive.test(context)) throw new ProviderFailure('MODEL_UNAVAILABLE');
   let choices: Option[] = [];
   let result: Search | undefined;
+  let guessed: string[] | undefined;
   for (let step = 0; step < 2; step++) {
     const tools = step === 0 ? initial : selection;
     const local = filtersOnly !== undefined || (step === 1 && provider.localRanking);
@@ -213,10 +217,11 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
       if (!local) metrics.valid++;
       const options = indices.map(i => choices[i - 1]!);
       return { kind: options[0]!.differs ? 'alternatives' : 'recommendations', options,
-        message: describe(options, result), constraints: result.effective, excluded: result.excluded,
+        message: describe(options, result, guessed), constraints: result.effective, excluded: result.excluded,
         closed: result.unavailable, retained: result.retained, mealStatus: result.meal_status };
     }
-    const { alternatives, ...query } = search.parse(args);
+    const { alternatives, ...proposed } = search.parse(args);
+    let query = proposed;
     if (!local) metrics.valid++;
     // Keep the raw proposal measurable. Never turn a redundant model floor into a cart edit.
     if (!local && query.min_spice === 0) delete query.min_spice;
@@ -228,23 +233,43 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
     if (declared.corrected) query.max_total = state.limits.max_total;
     if (declared.limits.max_price && !declared.limits.max_total && query.max_total === declared.limits.max_price &&
         /\b(?:each|per item)\b/i.test(message)) delete query.max_total;
+    const grounded = local ? undefined : ground(query, message, declared.limits, state.lastQuery);
+    if (grounded) query = grounded.query;
+    if (grounded?.dropped.length) metrics.relaxed = grounded.dropped;
     const limits = combine(state.limits, wire.constraints.strip().parse(query));
     if (!limits) return clarify('change');
-    const filters = { ...query, ...limits, include_closed: true, limit: 5 };
-    const dinner = !!query.meal && query.meal.every(slot => !slot.dish_name) && /\b(?:dinner|lunch)\b/i.test(message) && !query.sort;
-    if (dinner) filters.sort = 'rating';
-    const prefer = cart.restaurant && !query.restaurant_id && !query.restaurant_name && !query.restaurant_contains;
-    const nearby = prefer ? await call('search_restaurants', { ...filters, restaurant_id: cart.restaurant!.restaurant_id }) : undefined;
-    result = nearby && (nearby.matches.length || nearby.combinations?.length) ? nearby : await call('search_restaurants', filters);
-    state.limits = limits;
-    state.lastQuery = filters;
     const allow = alternatives && !/\b(?:no (?:substitut\w*|alternatives?)|exact only)\b/i.test(message);
+    let dinner = false;
+    const find = async (): Promise<Search> => {
+      const filters: Conversation['lastQuery'] & object = { ...query, ...limits, include_closed: true, limit: 5 };
+      dinner = !!query.meal && query.meal.every(slot => !slot.dish_name) && /\b(?:dinner|lunch)\b/i.test(message) && !query.sort;
+      if (dinner) filters.sort = 'rating';
+      const prefer = cart.restaurant && !query.restaurant_id && !query.restaurant_name && !query.restaurant_contains;
+      const nearby = prefer ? await call('search_restaurants', { ...filters, restaurant_id: cart.restaurant!.restaurant_id }) : undefined;
+      const found = nearby && some(nearby) ? nearby : await call('search_restaurants', filters);
+      state.limits = limits;
+      state.lastQuery = filters;
+      return found;
+    };
+    result = await find();
+    // A miss may be the model's own guess. Retry once without it, keeping everything the user named.
+    const loose = grounded?.loose;
+    if (loose && !some(result) && (loose.anchored || allow)) {
+      query = loose.query;
+      metrics.relaxed = [...new Set([...(metrics.relaxed ?? []), ...loose.dropped])];
+      result = await find();
+      if (!some(result)) {
+        // The requested dish is absent. Only its own family may stand in for it, never arbitrary food.
+        if (!family(query.dish_name)) result = { ...result, alternatives: [] };
+      } else if (!loose.anchored) guessed = loose.dropped;
+    }
     let source = result;
     // Only change the named dishes, not the venue, quantities or any hard filters.
     if (allow && result.meal_status && !result.combinations?.length && query.meal?.some(slot => slot.dish_name)) {
-      source = await call('search_restaurants', { ...state.lastQuery, meal: query.meal.map(({ quantity, dish_name }) =>
+      const meal = query.meal.map(({ quantity, dish_name }) =>
         ((query.restaurant_id || query.restaurant_name) && /alternatives? welcome/i.test(message)
-          ? { quantity } : { quantity, dish_name: family(dish_name) ?? dish_name })) });
+          || !dish_name ? { quantity } : { quantity, dish_name: family(dish_name) ?? dish_name }));
+      if (!isDeepStrictEqual(meal, query.meal)) source = await call('search_restaurants', { ...state.lastQuery!, limit: 5, meal });
     }
     const substituted = source !== result;
     if (dinner && source.combinations) {
@@ -258,7 +283,10 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
         seen.add(key); return true;
       }) };
     }
-    choices = await optionsFor(call, source, allow, substituted);
+    choices = await optionsFor(call, source, allow, substituted || !!guessed);
+    // Never present the result of dropping a possible request as a direct match.
+    if (guessed) choices = choices.map(o => o.type === 'dish'
+      ? { ...o, differs: guessed!.includes('cuisine') ? 'cuisine' as const : 'dish' as const } : o);
     const requested = family(query.dish_name);
     if (requested && !result.matches.length && !query.restaurant_id && !query.restaurant_name)
       choices = choices.filter(o => o.type === 'dish' && family(o.dish.name) === requested);
@@ -270,6 +298,8 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
   }
   throw new ProviderFailure('MODEL_LIMIT');
 }
+
+function some(r: Search) { return !!(r.matches.length || r.combinations?.length); }
 
 function questionsForMiss(result: Search) {
   return result.effective.unsupported_allergens.length

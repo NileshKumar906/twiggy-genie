@@ -16,7 +16,7 @@ import { DomainError, errorBody } from './domain/errors.ts';
 import { logFailure } from './log.ts';
 import { buildServer, ToolWork } from './mcp/server.ts';
 
-export function createApp(env: NodeJS.ProcessEnv, provider?: Provider,
+export function createApp(env: NodeJS.ProcessEnv, provider?: Provider | ((userId: string) => Provider | undefined),
   record?: (metrics: Metrics) => void) {
   const { production, host, port, origin, proxy, databaseUrl, databaseCa, probe, secondsPerMinute, edge } = readConfig(env);
   const db = connect(databaseUrl, databaseCa);
@@ -109,7 +109,10 @@ export function createApp(env: NodeJS.ProcessEnv, provider?: Provider,
       else res.once('close', release);
     }
   };
-  const genie = genieRoutes(provider ? () => provider : webProvider(env, db), origin, identity => delegateTurn(db, identity), record);
+  // Only the isolated evaluation harness may supply an account-scoped test selector.
+  if (typeof provider === 'function' && env.NODE_ENV !== 'test') throw new Error('Test selector only');
+  const select = typeof provider === 'function' ? provider : provider ? () => provider : webProvider(env, db);
+  const genie = genieRoutes(select, origin, identity => delegateTurn(db, identity), record);
   app.use('/api', apiRoutes(db, production, secondsPerMinute, admit(true), genie, origin));
 
   const onerror = (error: Error) => logFailure('mcp', error);

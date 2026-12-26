@@ -1,3 +1,4 @@
+import { words } from '../domain/terms.ts';
 import { constraints } from '../mcp/schemas.ts';
 import type { Limits } from './mcp.ts';
 import type { Question } from './contracts.ts';
@@ -95,4 +96,98 @@ export function interpret(message: string, previous: Limits, pending?: Question)
   if (correction && !Number(correction[1])) return ask('limit');
   const merged = combine(correction ? { ...previous, max_total: limits.max_total } : previous, limits);
   return merged ? { limits: merged, corrected: !!correction } : { question: 'change' };
+}
+
+// Words that name no cuisine or dish: fillers, dayparts, diets and limits, English and Hinglish.
+// An unlisted word is assumed to matter, so gaps here cost a labelled alternative, not a user's request.
+export const generic = new Set((
+  'a about actually all also am an and any anything are around as at be been before bit both bring but by can could '
+  + 'craving day deliver delivered delivery did do does eat eating else evening every family feel feeling few filling '
+  + 'find folks food for friend friends from fully get getting give go going good great guest guests had has have '
+  + 'having hello help hey hi hungry i idea ideas if im in is it its just kind kindly kinda let light like list '
+  + 'little ll look looking lot love m maybe me meal meals mine morning much my myself nearby need new nice night no '
+  + 'not now of ok okay on one ones only open option options or order ordering our out parents party people person '
+  + 'place places please pls possible prefer probably proper re ready really recommend recommendation '
+  + 'recommendations right s see serve serving should show so some someone something soon sort starving still stuff '
+  + 'suggest suggestion suggestions surprise t take tasty tell than thank thanks that the their them then there these '
+  + 'they thing things think this those time to today together tonight too try us ve very wanna want wants was way we '
+  + 'well were what whats when where which while who will wish with would yes yummy you your '
+  + 'two three four five six couple breakfast lunch dinner supper brunch jain veg vegetarian eggetarian nonveg pure strictly '
+  + 'aaj abhi accha achha bhai chahiye chaiye de dedo dikha dikhao do dopahar hai hain ho hum hume humein ka karo ke '
+  + 'khaana khana khane ki ko kuch kya liye mein mujhe raat subah shaam batao yaar '
+  + 'mild spicy teekha tikha kam mirch under within below max maximum budget total rupees rs inr each per item '
+  + 'minutes mins min without avoid don dont '
+  + 'cheap cheaper cheapest affordable sasta fast faster fastest quick quickly jaldi best popular top rated'
+).split(' '));
+const plain = (word: string) => generic.has(word) || /^\d+$/.test(word);
+const ranking = /\b(?:cheap\w*|affordable|sasta|fast\w*|quick\w*|jaldi|best|popular|top|rat(?:ed|ing))\b/i;
+
+type Slot = { dish_name?: string | undefined; exact_dish?: boolean | undefined; quantity: number };
+type Named = { cuisine?: string | undefined; dish_name?: string | undefined; exact_dish?: boolean | undefined;
+  meal?: Slot[] | undefined; sort?: string | undefined; min_rating?: number | undefined };
+
+// words() folds catalogue plurals only; a user may also say pizzas or sandwiches.
+const forms = (word: string) => [word, word + 's', word + 'es', word.replace(/s$/, ''), word.replace(/es$/, '')];
+
+// Which model-proposed names can be traced to this message or the previous query?
+export function grounding(message: string, limits: Limits, prior?: Named) {
+  const excluded = new Set((limits.allergens ?? []).flatMap(label => words(label).split(' ')
+    .flatMap(word => [word, word.replace(/s$/, ''), word + 's'])));
+  const named = new Set(words(message).split(' ').filter(word => word && !plain(word) && !excluded.has(word)));
+  const names = [prior?.dish_name, ...(prior?.meal ?? []).map(slot => slot.dish_name)]
+    .flatMap(name => name ? [words(name)] : []);
+  // words() keeps Latin text only. Another script is unread, not empty: the model may have translated a dish.
+  const unread = /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(message);
+  return { broad: !named.size && !unread, supports(kind: 'cuisine' | 'dish', value: string) {
+    const key = words(value);
+    return (kind === 'cuisine' ? !!prior?.cuisine && words(prior.cuisine) === key : names.includes(key))
+      || key.split(' ').some(word => !plain(word) && forms(word).some(form => named.has(form)));
+  } };
+}
+
+// Treat names the user never said as guesses. Restrictions, limits, quantities and venues are never touched:
+// they pass through combine() and the server unchanged.
+export function ground<T extends Named>(query: T, message: string, limits: Limits, prior?: Named) {
+  const { broad, supports } = grounding(message, limits, prior);
+  type Test = (kind: 'cuisine' | 'dish', value: string) => boolean;
+  function strip(from: T, unwanted: Test) {
+    const next = { ...from };
+    const dropped: string[] = [];
+    if (next.cuisine && unwanted('cuisine', next.cuisine)) {
+      delete next.cuisine;
+      dropped.push('cuisine');
+    }
+    if (next.dish_name && unwanted('dish', next.dish_name)) {
+      delete next.dish_name;
+      delete next.exact_dish;
+      dropped.push('dish_name');
+    }
+    if (next.meal?.some(slot => slot.dish_name && unwanted('dish', slot.dish_name))) {
+      next.meal = next.meal.map(slot => slot.dish_name && unwanted('dish', slot.dish_name)
+        ? { quantity: slot.quantity } : slot);
+      dropped.push('meal');
+      // Slots that existed only to hold guessed names are not a requested combination.
+      if (next.meal.every(slot => !slot.dish_name && slot.quantity === 1)) delete next.meal;
+    }
+    return { next, dropped };
+  }
+  const empty = (value: string) => words(value).split(' ').every(plain);
+  const { next, dropped } = strip(query, (kind, value) => (broad || empty(value)) && !supports(kind, value));
+  if (broad && !prior && !ranking.test(message)) for (const key of ['sort', 'min_rating'] as const) {
+    if (next[key] === undefined) continue;
+    if (next[key] !== 'recommended') dropped.push(key);
+    delete next[key];
+  }
+  // One dish, once, is an ordinary dish search: same eligibility, better ranking, real alternatives.
+  const only = next.meal?.length === 1 ? next.meal[0] : undefined;
+  if (only?.quantity === 1) {
+    delete next.meal;
+    if (only.dish_name) next.dish_name = only.dish_name;
+    if (only.exact_dish) next.exact_dish = true;
+  }
+  const loose = strip(next, (kind, value) => !supports(kind, value));
+  const kept = loose.next;
+  // Still a direct match only if every requested dish survives and just the cuisine was a guess.
+  const anchored = loose.dropped.join() === 'cuisine' && !!(kept.dish_name || kept.meal?.some(slot => slot.dish_name));
+  return { query: next, dropped, ...(loose.dropped.length ? { loose: { query: kept, dropped: loose.dropped, anchored } } : {}) };
 }

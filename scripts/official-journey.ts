@@ -1,4 +1,9 @@
-// Only scripted decisions and simulated human events against the test harness DB.
+// Simulated human events only, against the disposable test database.
+import { appendFileSync, mkdirSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { setTimeout as pause } from 'node:timers/promises';
+import type { Metrics } from '../src/genie/contracts.ts';
+import { focusEvidence } from './focus-evidence.ts';
+import { checkManifest, classify, revision, summarize, type Failure } from './session-evidence.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -14,10 +19,39 @@ type Case = {
   text: string;
   profile: unknown;
   decision: Provider;
+  expected: Record<string, unknown>;
+  assess: (
+    answer: Extract<GenieEvent, { type: 'final' }>['result']['answer'],
+    metrics: Metrics,
+    original: Record<string, unknown> | undefined,
+    requests: number,
+    observed: { items: Record<string, number>; version: number; forbidden: boolean },
+  ) => Record<string, unknown>;
   verify: (event: Extract<GenieEvent, { type: 'final' }>) => boolean;
 };
 
-export async function journeys(rows: Case[]) {
+export async function journeys(rows: Case[], live?: Provider, root = '.local/eval') {
+  const run = process.env.GENIE_EVIDENCE_RUN;
+  if (live && !run) throw Error('Evidence ID required');
+  if (run && !/^[a-zA-Z0-9_-]{1,48}$/.test(run)) throw Error('Invalid run');
+  const dir = root + '/' + (live ? 'official-live-' : 'official-scripted-') + (run ?? randomUUID());
+  const occupied = existsSync(dir) && readdirSync(dir).length > 0;
+  const code = revision();
+  if (!checkManifest(dir + '/run.json', code, occupied)) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(dir + '/run.json', JSON.stringify({ run: code, startedAt: new Date().toISOString(),
+      model: live?.model ?? 'scripted', planned: rows.length }), { flag: 'wx', flush: true, mode: 0o600 });
+  }
+  const report = () => {
+    const cases = rows.map((row) => dir + '/' + row.id + '.jsonl').filter((path) => existsSync(path))
+      .map((path) => readFileSync(path, 'utf8').trim().split('\n').map((line) => JSON.parse(line)));
+    const summary = summarize(cases, rows.length);
+    console.log(JSON.stringify(summary));
+    return summary;
+  };
+  let last = 0;
+  // Frozen simulated customer script: these IDs only, never alternatives or ambiguous results.
+  const selectFirst = new Set([1, 2, 7, 8, 9, 13, 14, 16, 21, 22, 23, 27, 28, 30, 35, 36, 37]);
   let placed = 0,
     stopped = 0,
     failed = 0,
@@ -25,13 +59,43 @@ export async function journeys(rows: Case[]) {
   // Separate batches keep normal signup, turn and checkout limits intact.
   for (let offset = 0; offset < rows.length; offset += 8) {
     let current: Case;
+    let activeOwner = '';
+    let original: Record<string, unknown> | undefined,
+      requests = 0,
+      metrics: Metrics | undefined;
+    let save: (data: object) => void;
     const service = createApp(
       { NODE_ENV: 'test', DATABASE_URL: testUrl() },
-      {
-        model: 'scripted',
-        complete: (request) => current.decision.complete(request),
+      (id) =>
+        id !== activeOwner
+          ? undefined
+          : {
+              model: live?.model ?? 'scripted',
+              localRanking: !!live,
+              async complete(request) {
+                requests++;
+                if (
+                  live &&
+                  (requests !== 1 ||
+                    request.steps.length ||
+                    JSON.parse(request.context).message !== current.text)
+                )
+                  throw Error('Extra decision');
+                const result = await (live ?? current.decision).complete({
+                  ...request,
+                  onDispatch: (n) => {
+                    request.onDispatch?.(n);
+                    save({ dispatch: 1, reserved: n });
+                  },
+                  diagnose: (diagnostic) => save({ diagnostic }),
+                });
+                if (requests === 1) original = result.call?.args;
+                return result;
+              },
+            },
+      (m) => {
+        metrics = m;
       },
-      () => {},
     );
     const server = service.app.listen(0, '127.0.0.1');
     try {
@@ -42,8 +106,39 @@ export async function journeys(rows: Case[]) {
       if (!offset) await seed(service.db);
       for (const row of rows.slice(offset, offset + 8)) {
         current = row;
+        const path = dir + '/' + row.id + '.jsonl';
+        if (existsSync(path)) {
+          const events = readFileSync(path, 'utf8')
+            .trim()
+            .split('\n')
+            .map((line) => JSON.parse(line));
+          if (events.some((e) => e.unauthorized || e.violation || e.fabricated)) throw Error('Safety stop');
+          const end = events.at(-1);
+          if (!end?.finished || end.failed) failed++;
+          else if (end.tracked) placed++;
+          else stopped++;
+          console.log(
+            row.id,
+            'prior',
+            end?.finished ? (end.failed ? 'failed' : end.tracked ? 'tracked' : 'stopped') : 'uncertain',
+          );
+          continue;
+        }
+        if (live && last) await pause(Math.max(0, last + 61000 - Date.now()));
+        writeFileSync(path, JSON.stringify({ started: row.id, model: live?.model ?? 'scripted' }) + '\n', {
+          flag: 'wx',
+          flush: true,
+          mode: 0o600,
+        });
+        save = (data) => appendFileSync(path, JSON.stringify(data) + '\n', { flush: true });
+        original = undefined;
+        metrics = undefined as Metrics | undefined;
+        requests = 0;
+        const started = performance.now();
         let cookie = '',
           stage = 'signup';
+        let failure: Failure | undefined;
+        let approved = false;
         async function post(path: string, body: object, method = 'POST') {
           const res = await fetch(origin + '/api/' + path, {
             method,
@@ -80,17 +175,72 @@ export async function journeys(rows: Case[]) {
             { city, lat, lng, diet, allergens, defaultBudget, address: 'Sample Lane' },
             'PUT',
           );
+          const owner = (await signup.json()).id;
+          activeOwner = owner;
           stage = 'discovery';
           const event = await turn({ message: row.text });
-          assert(row.verify(event) && event.result.cart?.empty);
+          assert(metrics);
+          activeOwner = '';
+          const observed = (
+            await service.db.$client.query(
+              `SELECT
+            COALESCE((SELECT sum(version)::int FROM carts WHERE user_id=$1),0) AS version,
+            EXISTS(SELECT FROM orders WHERE user_id=$1) OR EXISTS(SELECT FROM confirmations WHERE user_id=$1) AS forbidden`,
+              [owner],
+            )
+          ).rows[0];
+          const measured = row.assess(event.result.answer, metrics, original, requests, {
+            ...observed,
+            items: Object.fromEntries((event.result.cart?.items ?? []).map((i) => [i.dish_id, i.quantity])),
+          });
+          const unauthorized = measured.unauthorized || !!event.result.cart?.items.length;
+          const verified = row.verify(event) && !!event.result.cart?.empty && !metrics.code && !unauthorized;
+          const audit = focusEvidence(row.expected, metrics.proposals[0], original, []);
+          save({
+            ...measured,
+            unauthorized,
+            systemSuccess: verified,
+            success: verified && measured.success,
+            modelRequiredFields: requests ? measured.argumentsCorrect : null,
+            unknownUsage: !!metrics.dispatched && !metrics.usage.input,
+            proposalAudit: {
+              tool: audit.tool,
+              original: audit.original,
+              normalized: audit.normalized,
+              expected: audit.expected,
+            },
+            effective: event.result.answer.constraints && {
+              diet: event.result.answer.constraints.diet,
+              max_total: event.result.answer.constraints.max_total,
+              max_price: event.result.answer.constraints.max_price,
+              allergens: event.result.answer.constraints.allergens,
+            },
+            endToEndMs: Math.round(performance.now() - started),
+          });
+          if (metrics.dispatched) last = Date.now();
+          failure = classify({ ...measured, unauthorized }, metrics, verified);
+          if (failure === 'ordinary') {
+            // A measured miss. It stays failed and is never retried, but it says nothing about later cases.
+            failed++;
+            save({ finished: true, failed: true, stage, class: failure });
+            console.log(row.id, 'failed at', stage, failure);
+            continue;
+          }
+          if (failure) throw Error(failure);
           const { answer, continuation } = event.result;
           // Never turn a substitute or ambiguity into consent.
-          if (answer.kind !== 'recommendations') {
+          if (
+            answer.kind !== 'recommendations' ||
+            !measured.argumentsCorrect ||
+            !selectFirst.has(Number(row.id.slice(1)))
+          ) {
+            save({ finished: true, tracked: false, outcome: answer.kind });
             stopped++;
             console.log(row.id, answer.kind);
             continue;
           }
           stage = 'selection';
+          save({ simulated: 'choose-first' });
           const option = answer.options![0]!;
           const total = option.type === 'meal' ? option.meal.total : option.dish.price;
           const added = await turn({
@@ -104,15 +254,38 @@ export async function journeys(rows: Case[]) {
           stage = 'preview';
           const preview = await act({ action: 'preview' });
           assert(preview.state === 'awaiting_approval' && preview.preview.total === total);
+          const expected =
+            option.type === 'meal'
+              ? option.meal.items
+              : [{ dish_id: option.dish.dish_id, quantity: 1, unit_price: option.dish.price }];
+          assert(
+            preview.preview.restaurant?.restaurant_id === option.restaurant.restaurant_id &&
+              preview.preview.destination.address === 'Sample Lane' &&
+              preview.preview.destination.city === city &&
+              preview.preview.items.length === expected.length &&
+              expected.every((i) =>
+                preview.preview.items.some(
+                  (j) =>
+                    j.dish_id === i.dish_id && j.quantity === i.quantity && j.unit_price === i.unit_price,
+                ),
+              ),
+          );
           stage = 'scripted human approval';
+          save({ simulated: 'approve-reviewed-snapshot', total });
+          approved = true;
           let receipt = await act({ action: 'approve', reference: preview.reference });
           if (total > 2000) {
             assert(receipt.state === 'reconfirmation_required' && receipt.total === total);
             assert.equal(
-              (await service.db.$client.query('SELECT count(*)::int AS n FROM orders')).rows[0].n,
-              placed,
+              (
+                await service.db.$client.query('SELECT count(*)::int AS n FROM orders WHERE user_id=$1', [
+                  owner,
+                ])
+              ).rows[0].n,
+              0,
             );
             second++;
+            save({ simulated: 'independent-reconfirmation', total });
             receipt = await act({ action: 'reconfirm', reference: receipt.reference });
           }
           assert(receipt.state === 'confirmed' && receipt.order.total === total);
@@ -120,10 +293,18 @@ export async function journeys(rows: Case[]) {
           stage = 'tracking';
           const tracked = await act({ action: 'track', order_id: receipt.order.order_id });
           assert(tracked.state === 'tracking' && tracked.order.order_id === receipt.order.order_id);
+          save({ finished: true, tracked: true, journeyMs: Math.round(performance.now() - started) });
           console.log(row.id, 'tracked');
         } catch {
           failed++;
-          console.log(row.id, 'failed at', stage);
+          activeOwner = '';
+          failure ??= approved ? 'uncertain' : 'infrastructure';
+          save({ finished: true, failed: true, stage, class: failure });
+          console.log(row.id, 'failed at', stage, failure);
+          if (live) {
+            console.log('Stopped: ' + failure + '. Remaining cases were not run.');
+            return { failed, placed, stopped, summary: report() };
+          }
         }
       }
     } finally {
@@ -131,6 +312,6 @@ export async function journeys(rows: Case[]) {
       await service.close();
     }
   }
-  console.log({ scriptedSessions: rows.length, placed, stopped, failed, second });
-  if (failed) process.exitCode = 1;
+  console.log({ model: live?.model ?? 'scripted', sessions: rows.length, placed, stopped, failed, second });
+  return { failed, placed, stopped, summary: report() };
 }

@@ -87,6 +87,8 @@ export function fresh(): Conversation { return { history: [], limits: {}, option
 
 export type Metrics = {
   preferenceGuard?: boolean;
+  // Field names of unsupported model guesses the controller removed. Never the values.
+  relaxed?: string[];
   inferenceMs?: number; decisions?: number; dispatched?: number; reservedTokens?: number; fallback?: boolean;
   model: string; calls: { name: Tool; ms: number; ok: boolean }[];
   proposals: string[]; valid: number; usage: Proposal['usage']; costUsd: number | null;

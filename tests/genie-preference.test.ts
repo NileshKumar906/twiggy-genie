@@ -32,6 +32,7 @@ test('broad discovery remains actionable, price ranking survives and a model zer
     expect(reply.answer.kind).toBe('recommendations');
     expect(reply.answer.constraints.min_spice).toBeUndefined();
     const prices = reply.answer.options.map((o: { dish: { price: number } }) => o.dish.price);
-    expect(prices).toEqual([...prices].sort((x, y) => x - y));
+    // An unrequested model price sort is a guess; an affordable request is not.
+    if (/affordable/.test(message)) expect(prices).toEqual([...prices].sort((x, y) => x - y));
   }
 });
