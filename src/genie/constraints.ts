@@ -111,10 +111,10 @@ export const generic = new Set((
   + 'recommendations right s see serve serving should show so some someone something soon sort starving still stuff '
   + 'suggest suggestion suggestions surprise t take tasty tell than thank thanks that the their them then there these '
   + 'they thing things think this those time to today together tonight too try us ve very wanna want wants was way we '
-  + 'well were what whats when where which while who will wish with would yes yummy you your '
+  + 'well were what whats when where which while who will wish with would yes yummy you your fancy looks mood sound sounds thinking '
   + 'two three four five six couple breakfast lunch dinner supper brunch jain veg vegetarian eggetarian nonveg pure strictly '
   + 'aaj abhi accha achha bhai chahiye chaiye de dedo dikha dikhao do dopahar hai hain ho hum hume humein ka karo ke '
-  + 'khaana khana khane ki ko kuch kya liye mein mujhe raat subah shaam batao yaar '
+  + 'khaana khana khane ki ko kuch kya liye mann mein milega mujhe raat subah shaam batao yaar '
   + 'mild spicy teekha tikha kam mirch under within below max maximum budget total rupees rs inr each per item '
   + 'minutes mins min without avoid don dont '
   + 'cheap cheaper cheapest affordable sasta fast faster fastest quick quickly jaldi best popular top rated'
@@ -129,11 +129,17 @@ type Named = { cuisine?: string | undefined; dish_name?: string | undefined; exa
 // words() folds catalogue plurals only; a user may also say pizzas or sandwiches.
 const forms = (word: string) => [word, word + 's', word + 'es', word.replace(/s$/, ''), word.replace(/es$/, '')];
 
-// Which model-proposed names can be traced to this message or the previous query?
-export function grounding(message: string, limits: Limits, prior?: Named) {
+// The user's own words that might name food, in order. Excluded ingredients are limits, not requests.
+export function content(message: string, limits: Limits) {
   const excluded = new Set((limits.allergens ?? []).flatMap(label => words(label).split(' ')
     .flatMap(word => [word, word.replace(/s$/, ''), word + 's'])));
-  const named = new Set(words(message).split(' ').filter(word => word && !plain(word) && !excluded.has(word)));
+  return words(message).split(' ').filter(word => word && !plain(word) && !excluded.has(word));
+}
+export const meaningful = (name: string) => words(name).split(' ').filter(word => !plain(word)).join(' ');
+
+// Which model-proposed names can be traced to this message or the previous query?
+export function grounding(message: string, limits: Limits, prior?: Named) {
+  const named = new Set(content(message, limits));
   const names = [prior?.dish_name, ...(prior?.meal ?? []).map(slot => slot.dish_name)]
     .flatMap(name => name ? [words(name)] : []);
   // words() keeps Latin text only. Another script is unread, not empty: the model may have translated a dish.

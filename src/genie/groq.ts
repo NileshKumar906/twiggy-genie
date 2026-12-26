@@ -124,14 +124,29 @@ export function groq(env: NodeJS.ProcessEnv, reserve: Reserve, send: typeof fetc
       event.stage = 'argument_json';
       const args: unknown = JSON.parse(fn.function.arguments);
       event.stage = 'argument_schema';
-      tool.schema.parse(args);
+      const checked = tool.schema.safeParse(args);
+      if (!checked.success) {
+        const known = (tool.parameters as { properties?: object }).properties ?? {};
+        const issue = checked.error.issues[0];
+        if (typeof issue?.path[0] === 'string' && Object.hasOwn(known, issue.path[0])) event.field = issue.path[0];
+        if (args && typeof args === 'object') {
+          event.fields = Object.keys(args).filter(key => Object.hasOwn(known, key));
+          if ('meal' in args && Array.isArray(args.meal)) event.slots = args.meal.slice(0, 4).map(slot =>
+            ({ named: !!slot?.dish_name, exact: !!slot?.exact_dish }));
+        }
+        throw checked.error;
+      }
       event.stage = 'proposal_schema';
       // Neither free text nor reasoning is replayed, logged or exposed.
       const parsed = proposal.parse({ finish: 'tool', usage, call: { id: fn.id, name: fn.function.name, args } });
       diagnose?.({ ...event, stage: 'ok' });
       return parsed;
     } catch (error) {
-      if (error instanceof z.ZodError) event.issue = error.issues[0]?.code ?? 'invalid';
+      // A custom issue carries our own constant message, not provider text.
+      if (error instanceof z.ZodError) {
+        const issue = error.issues[0];
+        event.issue = issue?.code === 'custom' && /^[a-z_]{1,40}$/.test(issue.message) ? issue.message : issue?.code ?? 'invalid';
+      }
       if (event.stage === 'response_body' && error instanceof SyntaxError) event.stage = 'malformed_json';
       if (signal.aborted) event.stage = parent.aborted && parent.reason?.name !== 'TimeoutError' ? 'cancelled' : 'timeout';
       diagnose?.(event);

@@ -13,7 +13,9 @@ export type Proposal = z.infer<typeof proposal>;
 export type ToolDefinition = { name: string; description: string; parameters: object; schema?: z.ZodType };
 // Only the synthetic focus driver installs this observer. Never pass through provider text.
 export type Diagnostic = { stage: string; status?: number; category?: string; finish?: string;
-  calls?: number; usageAvailable: boolean; issue?: string };
+  calls?: number; usageAvailable: boolean; issue?: string;
+  // Rejected arguments: our own schema's field names and slot counts, never model text.
+  field?: string; fields?: string[]; slots?: { named: boolean; exact: boolean }[] };
 export type ModelRequest = {
   diagnose?: (event: Diagnostic) => void;
   instructions: string;

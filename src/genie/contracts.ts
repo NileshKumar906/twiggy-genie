@@ -89,6 +89,11 @@ export type Metrics = {
   preferenceGuard?: boolean;
   // Field names of unsupported model guesses the controller removed. Never the values.
   relaxed?: string[];
+  // Layout fixes applied to a malformed proposal, and a redundant model question answered from known facts.
+  repairs?: string[];
+  overruled?: Question;
+  // What was finally searched: field names and slot quantities only.
+  executed?: { fields: string[]; quantities: number[] };
   inferenceMs?: number; decisions?: number; dispatched?: number; reservedTokens?: number; fallback?: boolean;
   model: string; calls: { name: Tool; ms: number; ok: boolean }[];
   proposals: string[]; valid: number; usage: Proposal['usage']; costUsd: number | null;

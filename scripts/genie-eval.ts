@@ -17,7 +17,7 @@ import { testUrl } from '../tests/test-url.ts';
 import { evaluation } from './mcp-contract.ts';
 
 type Profile = { diet: string; city: string; allergens: string[] };
-type Probe = { profile?: Profile; accepted?: Answer['kind'][]; manual?: boolean; id: string; text: string; search?: Record<string, unknown>; ask?: string;
+type Probe = { order?: boolean; profile?: Profile; accepted?: Answer['kind'][]; manual?: boolean; id: string; text: string; search?: Record<string, unknown>; ask?: string;
   expected: Answer['kind']; matches?: RegExp; budget?: number; mild?: boolean; peanut?: boolean; quantity?: number };
 // Independent synthetic first turns. No catalogue identifiers or prior results.
 const focus: Probe[][] = [
@@ -42,6 +42,23 @@ const freshSix: Probe[][] = [
   [{id:'P4',text:'I cannot decide between a snack and a full meal. Help?',expected:'clarification',ask:'preference'}],
   [{id:'P5',text:'Actually under 420 is fine.',expected:'recommendations',budget:420,
     search:{cuisine:'South Indian',max_total:420},matches:/^South Indian$/i}],
+];
+// Fresh wording for each genuine failure class, plus controls. One decision each; see docs/PHASE6.md.
+const veg = { diet: 'veg', city: 'Bengaluru', allergens: [] }, jain = { ...veg, diet: 'jain' };
+const targeted: Probe[] = [
+  { id: 'T1', text: 'My parents want idli, get me two plates of it', profile: veg, order: true,
+    expected: 'recommendations', search: { meal: [{ dish_name: 'idli', quantity: 2 }] }, matches: /idli/i },
+  { id: 'T2', text: 'One masala dosa and one medu vada from the same kitchen', profile: veg,
+    expected: 'recommendations', search: { meal: [{ dish_name: 'masala dosa' }, { dish_name: 'medu vada' }] }, matches: /dosa.*vada|vada.*dosa/i },
+  { id: 'T3', text: 'Lemon rice sounds good today', profile: { ...veg, allergens: ['peanut'] },
+    expected: 'alternatives', accepted: ['alternatives', 'no_match'], search: { dish_name: 'lemon rice' } },
+  { id: 'T4', text: 'Jain supper ideas please', profile: jain, expected: 'recommendations', search: { diet: 'jain' } },
+  { id: 'T5', text: 'Strictly jain and gluten free for lunch today', profile: jain,
+    expected: 'recommendations', search: { diet: 'jain', allergens: ['gluten'] } },
+  { id: 'T6', text: 'A dessert below 200 rupees', profile: veg, expected: 'recommendations',
+    search: { cuisine: 'Desserts', max_total: 200 }, matches: /Desserts/, budget: 200 },
+  { id: 'T7', text: 'Torn between a light bite and a big meal, what do you think?', profile: veg,
+    expected: 'clarification', ask: 'preference' },
 ];
 const probes: Probe[] = [
   { id: 'D1', text: 'Show Mysore Masala Dosa at Chaat Hub 1', expected: 'recommendations',
@@ -80,6 +97,8 @@ const extended: Probe[][] = [...diagnostics,
 ];
 
 // Shopping-only scorecards. Never feed the oracle or an operator's approval into a model.
+// Frozen simulated customer script: these IDs only, never alternatives or ambiguous results.
+const orders = new Set([1, 2, 7, 8, 9, 13, 14, 16, 21, 22, 23, 27, 28, 30, 35, 36, 37]);
 function official(): Probe[][] {
   const rows: { id: number; profile: Profile; text: string; expect: { max_total?: number; refuse_or_alternative?: boolean } }[] =
     JSON.parse(readFileSync('data/intents.json', 'utf8'));
@@ -106,7 +125,7 @@ function official(): Probe[][] {
           d.veg_type === 'veg' && !d.allergens.includes('soy');
       });
     const blocked = infeasible || [5, 6, 15, 20, 29, 34].includes(id) || spec.expected === 'alternatives';
-    return [{ id: 'O' + id, text, profile, expected: 'recommendations', ...spec,
+    return [{ id: 'O' + id, text, profile, expected: 'recommendations', ...spec, order: orders.has(id),
       ...(expect.max_total ? { budget: expect.max_total } : {}),
       ...(blocked ? { accepted: ['alternatives', 'no_match'] as Answer['kind'][] } : {}) }];
   });
@@ -257,10 +276,12 @@ async function run() {
   const suite = flag.replace(/^--free-/, '');
   const live = process.argv[3] === '--live';
   if (process.argv.length > (live ? 4 : 3)) throw new Error('Invalid arguments');
-  if (flag === '--free-sessions') {
-    plan(suite,40,1);
+  if (flag === '--free-sessions' || flag === '--free-targeted') {
+    const cases = selected(suite === 'targeted' ? targeted : official().flat());
+    plan(suite, cases.length, 1);
+    console.log(JSON.stringify({ cases: cases.map(p => p.id), officialText: suite === 'sessions' }));
     if(!live)return;
-    return authorized(suite,([provider])=>officialSessions(provider));
+    return authorized(suite,([provider])=>sessions(cases, suite === 'targeted' ? suite : 'official', provider));
   }
   if (flag.startsWith('--free-')) {
     if (suite === 'browser') {
@@ -314,20 +335,29 @@ async function run() {
   }
   if (flag === '--scripted-phase6' && !live) return evaluate(freshSix,[undefined]);
   if (flag === '--scripted-focus' && !live) return evaluate(focus, [undefined]);
-  if (flag === '--scripted-journeys' && !live) return officialSessions();
+  if (flag === '--scripted-journeys' && !live) return sessions(selected(official().flat()), 'official');
+  if (flag === '--scripted-targeted' && !live) return sessions(selected(targeted), 'targeted');
   if (flag === '--scripted-official' && !live) return evaluate(official(), [undefined]);
   if (flag === '--scripted-holdout' && !live) return evaluate(holdout(), [undefined]);
   if (live || !['--scripted', '--diagnostic', '--extended'].includes(flag)) throw new Error('Unknown flag');
   return evaluate(flag === '--diagnostic' ? diagnostics : flag === '--extended' ? extended : diagnostics.slice(0, 6), [undefined]);
 }
 
-async function officialSessions(provider?:Provider) {
+// GENIE_CASES narrows a run to named cases. Unknown or repeated names are errors, never ignored.
+function selected(cases: Probe[]) {
+  const names = process.env.GENIE_CASES?.split(',').map(name => name.trim()).filter(Boolean);
+  if (!names?.length) return cases;
+  if (new Set(names).size !== names.length || !names.every(name => cases.some(p => p.id === name))) throw new Error('Unknown case');
+  return cases.filter(p => names.includes(p.id));
+}
+
+async function sessions(cases: Probe[], suite: 'official' | 'targeted', provider?: Provider) {
     const { journeys } = await import('./official-journey.ts');
     const cuisines = new Set([...shops.values()].map(shop => shop.cuisine));
-    const { failed } = await journeys(official().flat().map(p => ({ ...p, profile:p.profile, decision:fixture(p), expected:p.search??{reason:p.ask},
-      assess:(answer,m,args,n,observed)=>{
+    const { failed } = await journeys(cases.map(p => ({ ...p, profile:p.profile, decision:fixture(p), expected:p.search??{reason:p.ask},
+      assess:(answer,m,args,n,observed,diagnostic)=>{
         const row = score(p,answer,m,observed,{items:{},version:0,forbidden:false},args,n,[]);
-        return { ...row, v2: proposalEvidence({ expected:p.search??{reason:p.ask}, original:args, metrics:m, answer,
+        return { ...row, v3: proposalEvidence({ requests:n, diagnostic, relevant:row.relevantOptions, expected:p.search??{reason:p.ask}, original:args, metrics:m, answer,
           required:row.argumentsCorrect, message:p.text, profile:p.profile??{}, cuisines }) };
       },
       verify: ({result:{answer}}) => {
@@ -337,10 +367,12 @@ async function officialSessions(provider?:Provider) {
           && checks.every(c=>!c.fabricated&&!c.violated&&(answer.kind!=='recommendations'||c.relevant))
           && (answer.kind!=='recommendations'||answer.options!.every(o=>{
             if(p.id==='O1')return o.type==='dish'&&o.dish.spice_level>=3&&o.dish.eta_minutes<=30;
-            if(p.search?.meal)return o.type==='meal'&&o.meal.items.length===1&&o.meal.items[0]?.quantity===2;
+            const slots = p.search?.meal as { quantity?: number }[] | undefined;
+            if(slots)return o.type==='meal'&&o.meal.items.length===slots.length
+              &&o.meal.items.every((item,i)=>item.quantity===(slots[i]!.quantity??1));
             return true;
           }));
-      } })),provider);
+      } })),provider,{ suite });
     if (failed) process.exitCode = 1;
 }
 

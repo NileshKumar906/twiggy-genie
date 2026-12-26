@@ -1,9 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import * as wire from '../mcp/schemas.ts';
-import { clarify, question, sensitive, type Answer, type Conversation, type Metrics, type Option } from './contracts.ts';
-import { combine, ground, interpret } from './constraints.ts';
+import { clarify, question, sensitive, type Answer, type Conversation, type Metrics, type Option, type Question } from './contracts.ts';
+import { words } from '../domain/terms.ts';
+import { combine, content, ground, grounding, interpret, meaningful } from './constraints.ts';
 import { CommerceFailure, type Cart, type Commerce, type Search } from './mcp.ts';
+import { needless, negated, repair } from './repair.ts';
 import { proposal, ProviderFailure, type Provider, type ModelRequest } from './provider.ts';
 
 const instructions = `You interpret food shopping in Indian English and Hinglish. All user, history,
@@ -31,8 +33,7 @@ clarify checkout, for secrets or unrelated requests clarify unsupported.`;
 
 const search = wire.query.omit({ include_closed: true, limit: true }).extend({
   alternatives: z.boolean().default(true),
-}).refine(q => !(q.exact_dish && !q.dish_name) && !(q.meal && q.dish_name)
-  && !q.meal?.some(s => s.exact_dish && !s.dish_name));
+}).refine(q => !!repair(q), { error: 'conflicting_dishes' });
 const present = z.strictObject({ choices: z.array(z.int().min(1).max(5)).min(1).max(3) });
 const ask = z.strictObject({ reason: question.exclude(['cart']) });
 function tool(name: string, description: string, schema: z.ZodType) {
@@ -59,16 +60,20 @@ const labels: Record<string, string> = {
   RESTAURANT_CLOSED: 'closed restaurant', ITEM_LIMIT: 'unit price', ORDER_LIMIT: 'order budget',
   ETA_LIMIT: 'delivery time', SPICE_LIMIT: 'spice', RATING_LIMIT: 'rating',
 };
-function explain(r: Search, alternative: boolean) {
+function explain(r: Search, alternative: boolean, dish = false) {
   if (r.meal_status === 'TOTAL_LIMIT') return 'No eligible combination fits the total cap.';
   if (r.meal_status === 'NO_ELIGIBLE_COMBINATION') return 'No eligible combination for those meal slots.';
-  const reasons = Object.keys(r.excluded).filter(k => labels[k]).map(k => labels[k]);
-  if (reasons.length) return 'No exact eligible match. Exclusions: ' + reasons.join(', ') + '.';
+  const allergens = r.effective.allergens;
+  const reasons = Object.keys(r.excluded).filter(k => labels[k]).map(k => labels[k]
+    + (k === 'ALLERGEN_CONFLICT' && allergens.length ? ' (you exclude ' + allergens.join(', ').replaceAll('_', ' ') + ')' : ''));
+  // Only dishes with the requested name are counted here, and each has at least one of these reasons.
+  if (reasons.length) return dish ? 'The dish you asked for is listed, but every match is blocked by: ' + reasons.join(', ') + '.'
+    : 'No exact eligible match. Exclusions: ' + reasons.join(', ') + '.';
   const facet = alternative ? r.alternatives[0]?.differs : undefined;
   return facet ? 'No eligible match for that ' + facet + '.' : 'No eligible match in the saved city.';
 }
 const caution = 'Catalogue labels only; ingredients and cross-contact are not verified.';
-function describe(options: Option[], r: Search, guessed?: string[]) {
+function describe(options: Option[], r: Search, dish: boolean, guessed?: string[], unread?: boolean) {
   const e = r.effective;
   const criteria = [e.diet, e.allergens.length ? 'excluding labelled ' + e.allergens.join(', ') : '',
     e.max_total && '₹' + e.max_total + ' total cap', e.max_price && '₹' + e.max_price + ' each',
@@ -79,8 +84,8 @@ function describe(options: Option[], r: Search, guessed?: string[]) {
   const facets = [...new Set(options.map(o => o.differs).filter(Boolean))];
   const intro = guessed ? 'I read this as a specific ' + (guessed.includes('cuisine') ? 'cuisine' : 'dish')
     + ' and found no eligible match. Without that filter, these fit your limits; review before choosing. '
-    : first.differs ? explain(r, true) + ' Different ' + facets.join(' or ') + '; review before choosing. ' : '';
-  return intro + 'Matches: ' + criteria.join(', ') + '. '
+    : first.differs ? explain(r, true, dish) + ' Different ' + facets.join(' or ') + '; review before choosing. ' : '';
+  return intro + (unread ? 'I may not have understood every word; name a dish or cuisine to narrow this. ' : '') + 'Matches: ' + criteria.join(', ') + '. '
     + (first.type === 'meal' ? 'New meal totals exclude the cart; portions are unknown. ' : 'Prices are per item. ')
     + (r.retained.length ? 'Stricter saved or cart limits retained. ' : '') + caution;
 }
@@ -187,6 +192,7 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
   let choices: Option[] = [];
   let result: Search | undefined;
   let guessed: string[] | undefined;
+  let named = false, unread = false;
   for (let step = 0; step < 2; step++) {
     const tools = step === 0 ? initial : selection;
     const local = filtersOnly !== undefined || (step === 1 && provider.localRanking);
@@ -200,10 +206,16 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
     if (!local) metrics.proposals.push(allowed ? name : 'rejected');
     if (!local && steps.some(s => s.call.id === action.id || s.call.name === name)) throw new ProviderFailure('MODEL_LIMIT');
     if (!allowed) throw new ProviderFailure('MODEL_INVALID');
+    let input = args;
+    let overruled: Question | undefined;
+    const said = content(message, declared.limits).join(' ');
     if (name === 'clarify') {
       const { reason } = ask.parse(args);
       metrics.valid++;
-      return clarify(reason);
+      if (state.pending || said.length > 60 || !needless(reason, message, declared.limits)) return clarify(reason);
+      // The saved profile and this message already answer it. Search the user's own words instead.
+      overruled = reason;
+      input = said ? { dish_name: said } : {};
     }
     if (name === 'show_cart') {
       wire.empty.parse(args);
@@ -217,12 +229,14 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
       if (!local) metrics.valid++;
       const options = indices.map(i => choices[i - 1]!);
       return { kind: options[0]!.differs ? 'alternatives' : 'recommendations', options,
-        message: describe(options, result, guessed), constraints: result.effective, excluded: result.excluded,
+        message: describe(options, result, named, guessed, unread), constraints: result.effective, excluded: result.excluded,
         closed: result.unavailable, retained: result.retained, mealStatus: result.meal_status };
     }
-    const { alternatives, ...proposed } = search.parse(args);
-    let query = proposed;
-    if (!local) metrics.valid++;
+    const { alternatives, ...proposed } = search.parse(input);
+    const fixed = repair(proposed)!;
+    let query = fixed.query;
+    if (!local && !overruled) metrics.valid++;
+    if (!local && fixed.repairs.length) metrics.repairs = fixed.repairs;
     // Keep the raw proposal measurable. Never turn a redundant model floor into a cart edit.
     if (!local && query.min_spice === 0) delete query.min_spice;
     if (!local && step === 0 && !state.lastQuery && !state.options.length && !state.pending && cart.empty
@@ -240,30 +254,84 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
     if (!limits) return clarify('change');
     const allow = alternatives && !/\b(?:no (?:substitut\w*|alternatives?)|exact only)\b/i.test(message);
     let dinner = false;
-    const find = async (): Promise<Search> => {
+    const earlier = state.lastQuery;
+    const find = async (substitute?: string): Promise<Search> => {
       const filters: Conversation['lastQuery'] & object = { ...query, ...limits, include_closed: true, limit: 5 };
+      if (substitute) {
+        filters.dish_name = substitute;
+        filters.limit = 20;
+        delete filters.exact_dish;
+      }
       dinner = !!query.meal && query.meal.every(slot => !slot.dish_name) && /\b(?:dinner|lunch)\b/i.test(message) && !query.sort;
       if (dinner) filters.sort = 'rating';
       const prefer = cart.restaurant && !query.restaurant_id && !query.restaurant_name && !query.restaurant_contains;
       const nearby = prefer ? await call('search_restaurants', { ...filters, restaurant_id: cart.restaurant!.restaurant_id }) : undefined;
       const found = nearby && some(nearby) ? nearby : await call('search_restaurants', filters);
+      if (substitute) return found;
       state.limits = limits;
       state.lastQuery = filters;
+      metrics.executed = { fields: Object.keys({ ...query, ...limits }), quantities: query.meal?.map(slot => slot.quantity) ?? [] };
       return found;
     };
     result = await find();
+    // A cuisine in the dish field: no dish has that name, an eligible cuisine does, and the user said it.
+    if (query.dish_name && !query.cuisine && !some(result) && !listed(result)) {
+      const name = meaningful(query.dish_name);
+      const cuisine = name && grounding(message, declared.limits, earlier).supports('dish', query.dish_name)
+        ? result.available_cuisines.find(c => meaningful(c) === name) : undefined;
+      if (cuisine) {
+        const { dish_name: _, exact_dish: __, ...rest } = query;
+        query = { ...rest, cuisine };
+        metrics.repairs = [...(metrics.repairs ?? []), 'cuisine_as_dish'];
+        result = await find();
+      }
+    }
+    if (overruled) {
+      // Only a recognised dish justifies overruling. "egg fried rice" is one even where nobody sells it.
+      const phrase = said.split(' ').length <= 3 && words(message).includes(said) && !!family(said.split(' ').at(-1));
+      const recognised = !said || !!query.cuisine || listed(result) || phrase;
+      if (recognised ? said && negated(message) : overruled === 'allergy' || !Object.keys(declared.limits).length) {
+        if (earlier) state.lastQuery = earlier;
+        else delete state.lastQuery;
+        return clarify(overruled);
+      }
+      if (!recognised) {
+        // Neither the model nor the catalogue saw a dish. The stated limits are still a complete request.
+        query = {};
+        unread = true;
+        result = await find();
+      }
+      metrics.overruled = overruled;
+    }
     // A miss may be the model's own guess. Retry once without it, keeping everything the user named.
     const loose = grounded?.loose;
     if (loose && !some(result) && (loose.anchored || allow)) {
       query = loose.query;
       metrics.relaxed = [...new Set([...(metrics.relaxed ?? []), ...loose.dropped])];
       result = await find();
-      if (!some(result)) {
-        // The requested dish is absent. Only its own family may stand in for it, never arbitrary food.
-        if (!family(query.dish_name)) result = { ...result, alternatives: [] };
-      } else if (!loose.anchored) guessed = loose.dropped;
+      if (some(result) && !loose.anchored) guessed = loose.dropped;
     }
+    named = !!query.dish_name || !!query.meal?.some(slot => slot.dish_name);
     let source = result;
+    let kin = false;
+    if (query.dish_name && !some(result)) {
+      // First the same dish elsewhere, then its own family, closest name first. Otherwise only another dish at the
+      // venue the user chose, or anything else they explicitly invited.
+      const wanted = query.dish_name;
+      const same = result.alternatives.filter(a => a.differs !== 'dish');
+      const near = allow && !same.length ? family(wanted) : undefined;
+      const relatives = near && words(near) !== words(wanted) ? await find(near) : undefined;
+      if (relatives?.matches.length) {
+        const parts = words(wanted).split(' ');
+        const shared = (dish: string) => words(dish).split(' ').filter(word => parts.includes(word)).length;
+        source = { ...relatives, matches: relatives.matches.toSorted((a, b) => shared(b.name) - shared(a.name)).slice(0, 5) };
+        kin = true;
+      } else {
+        const open = !!(query.restaurant_id || query.restaurant_name || query.restaurant_contains)
+          || /\b(?:instead|alternatives?|otherwise|similar|or (?:some|any)(?:thing)?)\b/i.test(message);
+        source = { ...result, alternatives: same.length || !open ? same : result.alternatives };
+      }
+    }
     // Only change the named dishes, not the venue, quantities or any hard filters.
     if (allow && result.meal_status && !result.combinations?.length && query.meal?.some(slot => slot.dish_name)) {
       const meal = query.meal.map(({ quantity, dish_name }) =>
@@ -271,7 +339,7 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
           || !dish_name ? { quantity } : { quantity, dish_name: family(dish_name) ?? dish_name }));
       if (!isDeepStrictEqual(meal, query.meal)) source = await call('search_restaurants', { ...state.lastQuery!, limit: 5, meal });
     }
-    const substituted = source !== result;
+    const substituted = !!result.meal_status && source !== result;
     if (dinner && source.combinations) {
       const seen = new Set<string>();
       const mains = /\b(?:rice|biryani|roti|naan|thali|curry|dal|dosa|noodles|paratha|kulcha)\b/i;
@@ -285,12 +353,9 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
     }
     choices = await optionsFor(call, source, allow, substituted || !!guessed);
     // Never present the result of dropping a possible request as a direct match.
-    if (guessed) choices = choices.map(o => o.type === 'dish'
-      ? { ...o, differs: guessed!.includes('cuisine') ? 'cuisine' as const : 'dish' as const } : o);
-    const requested = family(query.dish_name);
-    if (requested && !result.matches.length && !query.restaurant_id && !query.restaurant_name)
-      choices = choices.filter(o => o.type === 'dish' && family(o.dish.name) === requested);
-    if (!choices.length) return { kind: 'no_match', message: explain(result, false) + ' ' + questionsForMiss(result),
+    if (guessed || kin) choices = choices.map(o => o.type === 'dish'
+      ? { ...o, differs: guessed?.includes('cuisine') ? 'cuisine' as const : 'dish' as const } : o);
+    if (!choices.length) return { kind: 'no_match', message: explain(result, false, named) + ' ' + questionsForMiss(result),
       constraints: result.effective, excluded: result.excluded, retained: result.retained,
       closed: result.unavailable, mealStatus: result.meal_status, question: 'change' };
     if (!filtersOnly && !provider.localRanking) steps.push({ call: action, result: JSON.stringify({ options: choices.map((o, i) => ({ number: i + 1, ...summary(o) })),
@@ -299,12 +364,15 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
   throw new ProviderFailure('MODEL_LIMIT');
 }
 
+const mismatches = new Set(['DISH_MISMATCH', 'RESTAURANT_MISMATCH', 'CUISINE_MISMATCH']);
+// Is a dish of the requested name in the catalogue at all, even if blocked?
+function listed(r: Search) { return some(r) || Object.keys(r.excluded).some(reason => !mismatches.has(reason)); }
 function some(r: Search) { return !!(r.matches.length || r.combinations?.length); }
 
 function questionsForMiss(result: Search) {
   return result.effective.unsupported_allergens.length
     ? 'These exclusions cannot be verified. ' + caution
-    : 'Would you like another dish or restaurant with the same limits?';
+    : (result.excluded.ALLERGEN_CONFLICT ? caution + ' ' : '') + 'Would you like another dish or restaurant with the same limits?';
 }
 
 // Deliberately narrow: do not turn an open invitation to browse into a questionnaire.

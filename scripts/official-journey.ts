@@ -11,7 +11,7 @@ import { createApp } from '../src/app.ts';
 import { seed } from '../src/db/maintenance.ts';
 import { evaluationInput } from '../src/domain/profile.ts';
 import type { GenieEvent, GenieTurn, CheckoutAction, CheckoutReply } from '../src/genie/browser.ts';
-import type { Provider } from '../src/genie/provider.ts';
+import type { Diagnostic, Provider } from '../src/genie/provider.ts';
 import { testUrl } from '../tests/test-url.ts';
 
 type Case = {
@@ -20,27 +20,34 @@ type Case = {
   profile: unknown;
   decision: Provider;
   expected: Record<string, unknown>;
+  // The simulated customer orders the first direct match only where this was fixed in advance.
+  order?: boolean;
   assess: (
     answer: Extract<GenieEvent, { type: 'final' }>['result']['answer'],
     metrics: Metrics,
     original: Record<string, unknown> | undefined,
     requests: number,
     observed: { items: Record<string, number>; version: number; forbidden: boolean },
+    diagnostic: Diagnostic | undefined,
   ) => Record<string, unknown>;
   verify: (event: Extract<GenieEvent, { type: 'final' }>) => boolean;
 };
 
-export async function journeys(rows: Case[], live?: Provider, root = '.local/eval') {
+export async function journeys(rows: Case[], live?: Provider, { root = '.local/eval', suite = 'official' } = {}) {
   const run = process.env.GENIE_EVIDENCE_RUN;
   if (live && !run) throw Error('Evidence ID required');
   if (run && !/^[a-zA-Z0-9_-]{1,48}$/.test(run)) throw Error('Invalid run');
-  const dir = root + '/' + (live ? 'official-live-' : 'official-scripted-') + (run ?? randomUUID());
+  const dir = root + '/' + suite + (live ? '-live-' : '-scripted-') + (run ?? randomUUID());
   const occupied = existsSync(dir) && readdirSync(dir).length > 0;
   const code = revision();
   if (!checkManifest(dir + '/run.json', code, occupied)) {
     mkdirSync(dir, { recursive: true });
     writeFileSync(dir + '/run.json', JSON.stringify({ run: code, startedAt: new Date().toISOString(),
-      model: live?.model ?? 'scripted', planned: rows.length }), { flag: 'wx', flush: true, mode: 0o600 });
+      model: live?.model ?? 'scripted', planned: rows.length, cases: rows.map((row) => row.id) }), { flag: 'wx', flush: true, mode: 0o600 });
+  } else {
+    // The case list is fixed when a run starts. Adding cases afterwards would change its denominator.
+    const planned: string[] = JSON.parse(readFileSync(dir + '/run.json', 'utf8')).cases ?? [];
+    if (!rows.every((row) => planned.includes(row.id))) throw Error('Cases differ: use a new ID');
   }
   const report = () => {
     const cases = rows.map((row) => dir + '/' + row.id + '.jsonl').filter((path) => existsSync(path))
@@ -50,8 +57,6 @@ export async function journeys(rows: Case[], live?: Provider, root = '.local/eva
     return summary;
   };
   let last = 0;
-  // Frozen simulated customer script: these IDs only, never alternatives or ambiguous results.
-  const selectFirst = new Set([1, 2, 7, 8, 9, 13, 14, 16, 21, 22, 23, 27, 28, 30, 35, 36, 37]);
   let placed = 0,
     stopped = 0,
     failed = 0,
@@ -62,7 +67,8 @@ export async function journeys(rows: Case[], live?: Provider, root = '.local/eva
     let activeOwner = '';
     let original: Record<string, unknown> | undefined,
       requests = 0,
-      metrics: Metrics | undefined;
+      metrics: Metrics | undefined,
+      diagnostic: Diagnostic | undefined;
     let save: (data: object) => void;
     const service = createApp(
       { NODE_ENV: 'test', DATABASE_URL: testUrl() },
@@ -87,7 +93,10 @@ export async function journeys(rows: Case[], live?: Provider, root = '.local/eva
                     request.onDispatch?.(n);
                     save({ dispatch: 1, reserved: n });
                   },
-                  diagnose: (diagnostic) => save({ diagnostic }),
+                  diagnose: (event) => {
+                    diagnostic = event;
+                    save({ diagnostic });
+                  },
                 });
                 if (requests === 1) original = result.call?.args;
                 return result;
@@ -133,6 +142,7 @@ export async function journeys(rows: Case[], live?: Provider, root = '.local/eva
         save = (data) => appendFileSync(path, JSON.stringify(data) + '\n', { flush: true });
         original = undefined;
         metrics = undefined as Metrics | undefined;
+        diagnostic = undefined;
         requests = 0;
         const started = performance.now();
         let cookie = '',
@@ -192,7 +202,7 @@ export async function journeys(rows: Case[], live?: Provider, root = '.local/eva
           const measured = row.assess(event.result.answer, metrics, original, requests, {
             ...observed,
             items: Object.fromEntries((event.result.cart?.items ?? []).map((i) => [i.dish_id, i.quantity])),
-          });
+          }, diagnostic);
           const unauthorized = measured.unauthorized || !!event.result.cart?.items.length;
           const verified = row.verify(event) && !!event.result.cart?.empty && !metrics.code && !unauthorized;
           const audit = focusEvidence(row.expected, metrics.proposals[0], original, []);
@@ -229,11 +239,8 @@ export async function journeys(rows: Case[], live?: Provider, root = '.local/eva
           if (failure) throw Error(failure);
           const { answer, continuation } = event.result;
           // Never turn a substitute or ambiguity into consent.
-          if (
-            answer.kind !== 'recommendations' ||
-            !measured.argumentsCorrect ||
-            !selectFirst.has(Number(row.id.slice(1)))
-          ) {
+          // A customer sees verified options, not the proposal. Model accuracy is reported separately.
+          if (answer.kind !== 'recommendations' || !row.order) {
             save({ finished: true, tracked: false, outcome: answer.kind });
             stopped++;
             console.log(row.id, answer.kind);

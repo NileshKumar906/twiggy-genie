@@ -109,6 +109,20 @@ test('bounded diagnostics distinguish missing data, finish, envelope, transport,
   }
 });
 
+test('a rejected layout is diagnosed by our field names and slot shapes, never by its values', async () => {
+  const layout = z.strictObject({ dish_name: z.string().optional(), meal: z.array(z.object({ dish_name: z.string().optional() })).optional() })
+    .refine(q => !(q.dish_name && q.meal), { error: 'conflicting_dishes' });
+  const tools = [{ name: 'find', description: 'search', parameters: z.toJSONSchema(layout), schema: layout }];
+  const reply = (args: object) => async () => Response.json(payload([{ ...fn, function: { name: 'find', arguments: JSON.stringify(args) } }]));
+  const diagnose = vi.fn();
+  await expect(groq(env, reserve, reply({ dish_name: 'private', meal: [{ dish_name: 'private' }, {}] }))
+    .complete({ ...request, tools, diagnose })).rejects.toThrow('MODEL_INVALID');
+  expect(diagnose).toHaveBeenCalledWith(expect.objectContaining({ stage: 'argument_schema', issue: 'conflicting_dishes',
+    fields: ['dish_name', 'meal'], slots: [{ named: true, exact: false }, { named: false, exact: false }] }));
+  await expect(groq(env, reserve, reply({ private: 1 })).complete({ ...request, tools, diagnose })).rejects.toThrow('MODEL_INVALID');
+  expect(JSON.stringify(diagnose.mock.calls)).not.toMatch(/private/);
+});
+
 test('success, refusal, length, cancellation and deadline remain distinct', async () => {
   for (const [finish, stage] of [['tool_calls', 'ok'], ['length', 'incomplete'], ['content_filter', 'refused']] as const) {
     const diagnose = vi.fn();
