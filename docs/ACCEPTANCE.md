@@ -1,20 +1,48 @@
 # Production acceptance
 
-## Release candidate · local only
-
-This candidate has **not** been deployed. The previous production acceptance below remains the baseline. The independent browser review reproduced a stale ₹350 total after an explicit change to ₹420 with mild spice. The parser treated the new amount as an additional ceiling, so the tighter limit won. The correction recognizes scoped English and Hinglish amendments, keeps other restrictions, and revalidates an observed bag against its revision. A saved profile budget is still a warning, not an order cap.
-
-Local verification: 284/284 tests in 37 files, typecheck, production build and Chrome acceptance. With deterministic model fixtures and real local MCP/PostgreSQL, a stale ₹350 proposal could not undo the ₹420 amendment. Four ₹92 items (₹368) checked out; five (₹460) were refused. Lowering a cap below an existing bag blocked checkout and revoked its earlier preview. A concurrent bag change required review. Desktop and mobile layouts showed the amended cap, mild chip and ₹328 left for a ₹92 suggestion. Browse arrows and touch targets were adjusted. Tracking explains cancellation before and after preparation; the eligibility window is unchanged.
-
-The reported 27–30 second browser waits were not server response times: the two measured server requests took 1.599 and 1.104 seconds. Measure streaming completion at the final `done` event; closing the reader afterward is not itself a failure. The cause of the separate 13:23 IST AI failure remains unknown.
-
-For future failures, the server's structured `genie` event retains the existing model error code and adds `failure.stage`, provider HTTP `status` when available and an allowlisted HTTP `category` (otherwise `other`). An HTTP 200 can still fail response validation. No prompts, provider messages, bodies, user identifiers, catalogue values or credentials belong in these diagnostics. No automatic inference retry. The diagnostics are not returned to the browser.
-
-After a separately approved web deployment, verify readiness and repeat the two-turn journey with authorized live AI access. No migration, seed, configuration change or maintenance deployment is required for this diff.
-
 ## Current release · 27 December 2026
 
-**Accepted: the complete web app, MCP server and AI chat are live** on revision `575ac721717a1314a9c68136a452b54560d01985`, at [web-production-e4e22d9d.up.railway.app](https://web-production-e4e22d9d.up.railway.app). This is not a guarantee of availability or of model accuracy.
+**Deployed: the web app, MCP server and AI chat are live** on revision `23559455bc98c0a6e51204a6f5fa5f7694e5b216`, at [web-production-e4e22d9d.up.railway.app](https://web-production-e4e22d9d.up.railway.app). This is not a guarantee of availability or of model accuracy.
+
+**Pending: the budget correction has not been confirmed with the live model.** No AI request has been sent to this release. Its evidence so far is automated tests and local browser tests with a scripted model.
+
+### Checked after deployment
+
+| Area | Result |
+|---|---|
+| Revision | The live commit is the approved one. All 19 Linux CI steps had passed on it first |
+| Website | Loads in Chrome at desktop and mobile sizes with no page errors. Its scripts and styles match a local build of the same commit |
+| Health and readiness | 200 |
+| Access control | Profile, chat, streaming and checkout refuse signed-out requests (401). MCP refuses a missing or fake token (401). Requests from another site are refused (403) |
+| MCP | Connects with an evaluator token and lists the same 13 tools with unchanged definitions |
+| Catalogue | All 120 menus and 3,000 dishes read through MCP: names and prices match the official files, and nothing changed with the release |
+| Settings | Variables, AI model and mode, allowed account and sealed secrets unchanged. The database and cleanup services were not redeployed |
+| Logs | No server errors. One startup probe ran before the app was listening; the next passed |
+| Cleanup | The scheduled job ran normally after the release |
+
+These checks placed no orders and used no AI. The AI quota history was not read directly: the web app's database role cannot delete those records, and the quota code did not change. The previous release is available for rollback without a database change; a rollback has not been exercised on production.
+
+### What changed
+
+- **Budget amendments.** Testing on the live site showed that after "under ₹350", the message "Actually, make it under ₹420 and keep it mild" kept ₹350. The parser treated the new amount as an extra ceiling, so the tighter limit won. It now recognizes explicit English and Hinglish changes to a named limit, keeps every other restriction, and checks that the bag has not changed in the meantime. A saved profile budget is still a warning, not an order cap.
+- **Interface.** Result chips show the spice and per-item limits. Mobile touch targets are larger. Tracking explains when an order can be cancelled; the cancellation window itself is unchanged.
+- **Failure diagnostics.** When an AI request fails, the server log records the failing stage, the provider's HTTP status and a category from a fixed list. It never records prompts, provider messages, user details or credentials.
+
+**Local tests of the correction:** with a scripted model and a real MCP server and database, a stale ₹350 proposal could not undo the ₹420 change. Four ₹92 items (₹368) checked out and five (₹460) were refused. Lowering a limit below the bag's total blocked checkout and cancelled its earlier review.
+
+### Still open
+
+| Item | Status |
+|---|---|
+| Availability through 31 January 2027 | **Not confirmed.** The hosting trial ends before that date |
+| Budget correction with the live model | **Not yet run on production.** Repeat the two messages in the browser test below on the current release |
+| Official samples with the live model | 24 of 40 before the later fixes; not run again since. [Results](PHASE6.md) |
+| Access from a second network | MCP ordering and AI chat not yet checked |
+| Monitoring and load | No external monitoring; no load test of the hosted service |
+
+## Full acceptance · revision `575ac72` · 27 December 2026
+
+These checks ran earlier the same day on the previous release, `575ac721717a1314a9c68136a452b54560d01985`. The ordering checks were not repeated on the current one.
 
 | Area | Checked on the live service | Result |
 |---|---|---|
@@ -31,21 +59,27 @@ All four simulated orders from these checks were cancelled. AI capacity is cappe
 
 **Backup and recovery.** An encrypted backup was taken before the upgrade and restored on an isolated local database. Tables, catalogue, migration history, ownership and permissions matched. There is no automatic backup schedule and no copy off the operator's computer.
 
-### Still open
+### Live browser conversation on that release
 
-| Item | Status |
+An AI-driven browser test sent two AI messages from the evaluator account.
+
+| Step | Result |
 |---|---|
-| Availability through 31 January 2027 | **Not confirmed.** The hosting trial ends before that date |
-| Live conversation on production | One request tested. Follow-up turns and ordering from an AI suggestion have been tested only locally |
-| Official samples with the live model | 24 of 40 before the last fixes; not run again since. [Results](PHASE6.md) |
-| Access from a second network | MCP ordering and AI chat not yet checked |
-| Monitoring and load | No external monitoring; no load test of the hosted service |
+| "Recommend a good vegetarian dinner under ₹350." | Passed: 3 catalogue dishes within the limit |
+| "Actually, make it under ₹420 and keep it mild." | **Failed:** the spice limit was applied, but the budget stayed at ₹350. This is the bug corrected in the current release |
+| Add a recommended dish, change its quantity, review | Passed. Four items (₹368) were refused only because of the old ₹350 limit |
+| Approval and tracking | Passed: one simulated order, approved by a person and tracked to "out for delivery" |
+| Cancellation | Not tested: the kitchen had already started preparing the order |
+
+The two replies took 1.6 and 1.1 seconds, measured at the hosting edge.
+
+One other AI request that day failed with "AI assistance is unavailable". Its cause is unknown, because that release did not log it; the current one does.
 
 ---
 
 ## Earlier record · Phase 3.1 backend · 25 December 2026
 
-Kept as written on that date. It describes the previous release, so statements about what is next or not yet verified may be out of date.
+Kept as written on that date. It describes an earlier release, so statements about what is next or not yet verified may be out of date.
 
 **Accepted for simulated backend integration.** The deployed commerce path worked through public HTTPS, including a real web restart. Phase 4 can start against this contract. This is not final release sign-off, proof of continuous availability, or acceptance of a model or human approval flow.
 

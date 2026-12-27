@@ -62,15 +62,15 @@ The [evaluator guide](docs/EVALUATOR.md) has a PowerShell version and the full o
 
 | Check | Result | What it shows |
 |---|---|---|
-| Automated tests (local candidate) | 284 of 284, 37 files | Commerce rules, races, recovery, MCP, chat control, budget amendments and sanitized diagnostics, on real PostgreSQL |
+| Automated tests | 284 of 284, 37 files; also passed in Linux CI | Commerce rules, races, recovery, MCP, chat control, budget amendments and sanitized diagnostics, on real PostgreSQL |
 | Official samples, scripted model | 40 of 40 | The controller handles each case when the model's decision is supplied. **Not** model accuracy |
 | Official samples, live model | **24 of 40**; 10 of 17 planned orders completed | Real end-to-end behaviour, before the fixes below. No safety violations seen |
 | New synthetic requests, live model | 7 of 7; 5 unaided, 2 after the controller corrected the model | The main failure types from that run, after the fixes |
-| Production acceptance | Passed on 27 December 2026 | Web and MCP ordering, plus one live AI request |
+| Production checks | Passed on 27 December 2026 | Full web and MCP ordering on revision `575ac72`; access, tools, catalogue and settings again after the current release |
 
-The 16 live failures came from three causes: malformed search arguments, unnecessary questions, and cuisines used as dish names. All three were fixed, but **the 40 samples have not been run again with the live model**. The seven synthetic requests ran one small Hinglish parsing fix before the released version. [Method and full results](docs/PHASE6.md).
+The 16 live failures came from three causes: malformed search arguments, unnecessary questions, and cuisines used as dish names. All three were fixed, but **the 40 samples have not been run again with the live model**. The seven synthetic requests ran on an earlier revision, before a small Hinglish parsing fix and the budget correction below. [Method and full results](docs/PHASE6.md).
 
-**Release candidate, not deployed.** The [local acceptance notes](docs/ACCEPTANCE.md#release-candidate--local-only) cover compound budget changes, preference chips, mobile controls, cancellation messaging and failure diagnostics. These checks used model fixtures, not live inference. The production evidence above still refers to `575ac72`.
+**Current release: `2355945`, live since 27 December 2026.** It fixes a budget bug found by testing the live site: after "under ₹350", the follow-up "actually, make it under ₹420" kept the old limit. The fix passes automated and local browser tests with a scripted model, but **it has not yet been confirmed with the live model on production**. [What was checked, and what is still open](docs/ACCEPTANCE.md).
 
 ## Known limits
 
