@@ -153,7 +153,7 @@ export const generic = new Set((
   + 'cheap cheaper cheapest affordable sasta fast faster fastest quick quickly jaldi best popular top rated'
 ).split(' '));
 const plain = (word: string) => generic.has(word) || /^\d+$/.test(word);
-const ranking = /\b(?:cheap\w*|affordable|sasta|fast\w*|quick\w*|jaldi|best|popular|top|rat(?:ed|ing))\b/i;
+const ranking = /\b(?:cheap\w*|affordable|sasta|fast\w*|quick\w*|jaldi|best|popular|top|price|eta|rat(?:ed|ing))\b/i;
 
 type Slot = { dish_name?: string | undefined; exact_dish?: boolean | undefined; quantity: number };
 type Named = { cuisine?: string | undefined; dish_name?: string | undefined; exact_dish?: boolean | undefined;

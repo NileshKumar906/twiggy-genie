@@ -43,6 +43,11 @@ export const query = z.strictObject({
   include_closed: z.boolean().optional().describe('List otherwise matching closed restaurants separately.'),
   sort: z.enum(['recommended', 'rating', 'price', 'eta']).optional(), limit: z.int().min(1).max(20).default(8), ...limits,
 });
+// Keep this opt-in presentation hint out of model proposals and manual browse input.
+export const searchQuery = query.extend({
+  recommendation_context: z.enum(['meal', 'variety']).optional()
+    .describe('Diversify recommended results; meal favors mains. Explicit price, rating and ETA orders take precedence.'),
+});
 export const menuInput = z.strictObject({ restaurant_id: restaurantId, eligible_only: z.boolean().default(false) });
 const line = { dish_id: dishId, restaurant_id: restaurantId.optional(), quantity, expected_revision,
   expected_unit_price: rupees.optional().describe('Refuse a changed catalogue price; never sets the price.') };
