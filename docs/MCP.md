@@ -1,6 +1,6 @@
 # Twiggy commerce over MCP
 
-**Transport:** Streamable HTTP, [production simulation](https://web-production-e4e22d9d.up.railway.app/mcp) or local `/mcp`. Send `Authorization: Bearer <token>` on every request. No cookie or persistent MCP session. Use a real SDK to negotiate versions, send metadata and read JSON or streamed events. This is not the deprecated standalone SSE transport. [Evaluator setup](../README.md#evaluator-quick-start) · [Wire schemas](../src/mcp/schemas.ts) · [Adapter](../src/mcp/server.ts) · [Transactions](../ARCHITECTURE.md).
+**Transport:** Streamable HTTP, [production simulation](https://web-production-e4e22d9d.up.railway.app/mcp) or local `/mcp`. Send `Authorization: Bearer <token>` on every request. No cookie or persistent MCP session. Use a real SDK to negotiate versions, send metadata and read JSON or streamed events. This is not the deprecated standalone SSE transport. [Evaluator setup](../README.md#evaluate-the-mcp-server-independently) · [Wire schemas](../src/mcp/schemas.ts) · [Adapter](../src/mcp/server.ts) · [Transactions](../ARCHITECTURE.md).
 
 ## Connect and order
 

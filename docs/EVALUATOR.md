@@ -6,16 +6,18 @@ Everything is simulated: no payment, no real delivery. Please use made-up names 
 
 ## Web app
 
-| Account | How to get it | AI chat |
-|---|---|---|
-| Evaluator | Email and password sent to you privately | Yes |
-| Your own | **Create account** on the site | No; everything else works |
+| Demo login | Value |
+|---|---|
+| Email | `evaluator@twiggygenie.example` |
+| Password | `1234567887654321` |
 
-1. Sign in with the evaluator account.
-2. Type a request, for example `Kuch South Indian suggest karo, mirch kam ho please.`
+This public demo account is the only one with AI chat. You can also choose **Create account** on the site for a private session; everything except AI chat works there.
+
+1. Sign in with the demo account and choose **New chat**.
+2. Type `Recommend a good vegetarian dinner under ₹350.`, then `Actually, make it under ₹420 and keep it mild.` Hinglish works too, for example `Kuch South Indian suggest karo, mirch kam ho please.`
 3. Add a dish with its **+** button or by typing `Add the first one`.
 4. Choose **Review order**, check the details, then **Approve**. Above ₹2,000 you confirm twice.
-5. Follow the order in the same window or under **Orders**. You can cancel until the kitchen starts preparing it.
+5. Follow the order in the same window or under **Orders**. You can cancel until the kitchen starts preparing it, usually 40 to 80 seconds after placement.
 
 Each reply is labelled. **Genie · AI interpretation** used the model; **Shopping controls · No AI** and **Catalogue · No AI** did not.
 
@@ -24,7 +26,7 @@ Each reply is labelled. **Genie · AI interpretation** used the model; **Shoppin
 - **Pace:** about two AI messages a minute, and 100 a day across all evaluators.
 - **"AI limit reached":** wait a minute. If it continues, the daily limit is used up; **Browse food** still works.
 - **"Busy":** someone else is using the same account. Try again in a few seconds.
-- **The bag is shared** by everyone signed in to the evaluator account. Use your own account, or MCP, for an isolated test.
+- **The account is shared.** Everyone signed in sees the same bag, preferences and past orders. Please keep the preferences (vegetarian; dairy, shellfish and tree nuts excluded) and empty the bag when you finish. Use your own account, or MCP, for an isolated test.
 
 The [demo script](DEMO.md) is a guided five-minute route.
 

@@ -74,7 +74,7 @@ F1–F4 must return nonempty relevant grounded eligible options without clarific
 
 ## Reproduction and what each layer proves
 
-Use Node 22.17.x–22.x, PostgreSQL tools on PATH and the six verified local inputs. [Setup](../README.md#verify-without-a-persistent-database).
+Use Node 22.17.x–22.x, PostgreSQL tools on PATH and the six verified local inputs. [Setup](../README.md#run-locally).
 
 - `npm.cmd test -- tests/genie-provider.test.ts`: mocked HTTP, function IDs, body, token accounting, malformed envelopes, 429 and abort. Not a live provider test.
 - `npm.cmd test -- tests/genie`: includes real SDK, HTTP and disposable PostgreSQL. [Client](../tests/genie-mcp.test.ts) checks both negotiated eras, ordinary credential ownership, REST parity, schema discovery, isolation and revocation. [Shopping](../tests/genie.test.ts) scripts proposals, not a classifier. [Safety](../tests/genie-safety.test.ts) attacks authority boundaries and loses an actual successful add response. Check independent cart/receipt reads and the absence of replays. A recovered read is not a successful write claim.

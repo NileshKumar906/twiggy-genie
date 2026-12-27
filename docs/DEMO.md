@@ -1,8 +1,8 @@
 # Five-minute production demo
 
-Uses the evaluator account on the [live site](https://web-production-e4e22d9d.up.railway.app). **Two AI messages in total.**
+Uses the [demo account](EVALUATOR.md#web-app) on the [live site](https://web-production-e4e22d9d.up.railway.app). **Two AI messages in total.**
 
-**Before you start:** the profile is Bengaluru, vegetarian, no allergies; the bag is empty; nobody else is using the account; no AI message was sent in the last minute. Check `/readyz` shows 200.
+**Before you start:** the profile is Bengaluru, vegetarian, with dairy, shellfish and tree nuts excluded; the bag is empty; nobody else is using the account; no AI message was sent in the last minute. Check `/readyz` shows 200.
 
 | # | Do this | What to point out | AI |
 |---|---|---|---|
@@ -13,7 +13,7 @@ Uses the evaluator account on the [live site](https://web-production-e4e22d9d.up
 | 5 | Choose **Review order** | Exact items, address, total and limits. Nothing is ordered yet. | 0 |
 | 6 | Choose **Approve** | Only this button places the order. It belongs to this exact review and works once. | 0 |
 | 7 | Watch the order, then choose **Refresh status** | The order moves to Accepted within about a minute. One simulated minute takes ten seconds. | 0 |
-| 8 | Optional: **Cancel order** | Allowed only before preparation starts, so do this soon after step 7. | 0 |
+| 8 | Optional: **Cancel order** | Allowed only before preparation starts, usually 40 to 80 seconds after placement. To show it, cancel before step 7. | 0 |
 
 **High-value approval, if there's time.** Start a new chat, choose **Browse food**, add a dish and use **+** in the bag until the total passes ₹2,000. The first approval places nothing; the second one, with its tick box, places the order.
 
@@ -27,7 +27,7 @@ Uses the evaluator account on the [live site](https://web-production-e4e22d9d.up
 
 - **What does the model actually do?** It turns a message into one proposed search or question. Code does the rest.
 - **How do you know it isn't inventing dishes?** Results come from the database through MCP. The model never writes a dish name or price into a reply.
-- **How accurate is it?** 24 of 40 official samples in the last full live run. Three causes were found and fixed; the full set has not been re-run live since. Scripted 40 of 40 tests the controller, not the model.
+- **How accurate is it?** 24 of 40 official samples in the last full live run. Three causes were found and fixed; the full set has not been re-run live since. The scripted 40 of 40 tests the controller, not the model.
 - **Why let code override the model?** A wrong guess should cost relevance, never safety. Corrections are counted separately and never reported as model accuracy.
 
-Rehearsed in Chrome on 27 December 2026 against the released build with a **simulated** AI reply. Steps 1 and 2 used phrasings that also succeeded with the live model in an earlier local evaluation. The full sequence has not yet been run with live AI on production.
+Rehearsed in Chrome on 27 December 2026 against the released build with a **simulated** AI reply. Steps 1 and 2 used phrasings that also succeeded with the live model in an earlier local evaluation. A similar two-message conversation, with bag edits, [passed on production with the live model](ACCEPTANCE.md#live-ai-check-of-the-budget-correction). This exact sequence has not been run there.
