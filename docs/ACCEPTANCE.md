@@ -1,8 +1,8 @@
 # Production acceptance
 
-## Release candidate · tested locally, not deployed
+## Current release · 27 December 2026
 
-Natural bag edits in chat and meal-aware ranking. No migration, dependency, setting or infrastructure change. `clear_cart` gains an optional `expected_revision` and `search_restaurants` an optional `recommendation_context`; the 13 tools are otherwise unchanged and older calls still work.
+**Deployed: the web app, MCP server and AI chat are live** on revision `65e124dd8d87144bf7b97f5107496230acd0604b`, at [web-production-e4e22d9d.up.railway.app](https://web-production-e4e22d9d.up.railway.app). It adds natural bag edits in chat and meal-aware ranking. No migration, dependency, setting or infrastructure change. `clear_cart` gains an optional `expected_revision` and `search_restaurants` an optional `recommendation_context`; the 13 tools are otherwise unchanged and older calls still work.
 
 | Check, scripted model on the merged code | Result |
 |---|---|
@@ -15,13 +15,27 @@ Natural bag edits in chat and meal-aware ranking. No migration, dependency, sett
 | Spoken positions | "First", "second" and "third" match the displayed cards for six kinds of list |
 | Browser journeys, TLS, typecheck, build, dependency audit | Pass |
 
-**Not shown:** how the live model behaves with these changes. No AI requests were sent. Known gaps: a follow-up such as "make it mild" loses the lunch or dinner preference, "snack" as a search word finds nothing, and questions about displayed dishes are not answered.
+### Checked after deployment
 
-## Current release · 27 December 2026
+| Area | Result |
+|---|---|
+| Revision | The live commit is the approved one. All 19 Linux CI steps passed on it, on the second attempt. The first attempt failed with four errors in one test file, `tests/operations.test.ts`, which deliberately cuts database connections. The likely cause is a test timing race. The same commit was rerun with no change to code or tests |
+| Website, health and readiness | 200; scripts and styles match a local build of the same commit |
+| Access control | Signed-out profile, chat, stream and checkout refused; MCP refuses a missing or fake token; other sites refused |
+| MCP | 13 tools, with definitions identical to the tested candidate. A meal search returned three different eligible dishes, and `clear_cart` refused an outdated revision |
+| Catalogue | All 120 menus and 3,000 dishes match the official files |
+| Settings | Variables, AI settings and sealed secrets unchanged. The database and cleanup services were not redeployed |
+| Logs and cleanup | No errors in the application log after startup. The scheduled cleanup ran normally |
 
-**Deployed: the web app, MCP server and AI chat are live** on revision `23559455bc98c0a6e51204a6f5fa5f7694e5b216`, at [web-production-e4e22d9d.up.railway.app](https://web-production-e4e22d9d.up.railway.app). This is not a guarantee of availability or of model accuracy.
+No order was placed and no AI request was sent. The previous release is available for rollback without a database change; a rollback has not been exercised on production.
 
-**Confirmed: the budget correction works with the live model on this release.** The two-message conversation that failed on the previous release was repeated once, with the results [below](#live-ai-check-of-the-budget-correction). This is one conversation. **The 40 official samples have not been rerun with the live model**, so 24 of 40 remains the last full result.
+**Not shown:** how the live model behaves with these changes, and chat bag edits in a signed-in production session. Both were tested only with a scripted model. Known gaps: a follow-up such as "make it mild" loses the lunch or dinner preference, "snack" as a search word finds nothing, and questions about displayed dishes are not answered.
+
+## Previous release · revision `2355945` · 27 December 2026
+
+The results in this section were measured on revision `23559455bc98c0a6e51204a6f5fa5f7694e5b216`, which was live earlier the same day.
+
+**Confirmed: the budget correction worked with the live model on this release.** The two-message conversation that failed on the previous release was repeated once, with the results [below](#live-ai-check-of-the-budget-correction). This is one conversation. **The 40 official samples have not been rerun with the live model**, so 24 of 40 remains the last full result.
 
 ### Checked after deployment
 
@@ -68,14 +82,15 @@ The bag was emptied afterwards and no order was placed. Times were measured in t
 |---|---|
 | Availability through 31 January 2027 | **Not confirmed.** The hosting trial ends before that date |
 | Official samples with the live model | 24 of 40 before the later fixes; not run again since. [Results](PHASE6.md) |
-| Ordering on the current release | Approval, tracking and cancellation were checked on the previous release and in automated tests, not repeated live |
+| Ordering on the current release | Approval, tracking and cancellation were checked live on revision `575ac72` and in automated tests, not repeated live since |
+| Live AI on the current release | Not checked. The last live conversation was on revision `2355945` |
 | Access from a second network | MCP ordering and AI chat not yet checked |
 | Monitoring and load | No external monitoring; no load test of the hosted service |
 | Appearance | Dropdown arrows in the preferences and browse forms are slightly misaligned |
 
 ## Full acceptance · revision `575ac72` · 27 December 2026
 
-These checks ran earlier the same day on the previous release, `575ac721717a1314a9c68136a452b54560d01985`. The ordering checks were not repeated on the current one.
+These checks ran earlier the same day on an earlier release, `575ac721717a1314a9c68136a452b54560d01985`. The ordering checks were not repeated live on later ones.
 
 | Area | Checked on the live service | Result |
 |---|---|---|
