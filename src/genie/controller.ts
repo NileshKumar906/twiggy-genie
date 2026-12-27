@@ -1,4 +1,4 @@
-import { amendment } from './constraints.ts';
+import { combine, interpret } from './constraints.ts';
 import { performance } from 'node:perf_hooks';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -69,28 +69,35 @@ export async function execute(input: Turn, state: Conversation, provider: Provid
   const priorLimits = state.limits;
   try {
     cart = await call('view_cart', {});
-    const amend = 'message' in input && amendment(input.message);
-    if (amend && state.cart && !isDeepStrictEqual(cart, state.cart)) answer = clarify('cart');
-    else if (amend && Number(amend[1]) && cart.constraints.max_total !== undefined) {
-      if (!state.cart || !isDeepStrictEqual(cart, state.cart) || !cart.cart_revision) answer = clarify('cart');
-      else if (/actually[, ]+under/i.test('message' in input ? input.message : '') && cart.constraints.max_price) answer = clarify('budget');
-      else {
-        const max_total = Number(amend[1]);
-        cart = await call('update_order_constraints', { revise: true, max_total, expected_revision: cart.cart_revision });
-        state.limits.max_total = max_total;
-        answer = { kind: 'cart', message: 'Bag cap updated to ₹' + max_total + '. Items unchanged.' +
-          (cart.reasons.includes('ORDER_LIMIT') ? ' Reduce quantities before checkout.' : '') };
-      }
-    } else if ('message' in input && /^show (?:my |the )?cart[.!?]?$/i.test(input.message))
+    if ('message' in input && /^show (?:my |the )?cart[.!?]?$/i.test(input.message))
       answer = { kind: 'cart', message: cart.empty ? 'Your cart is empty.' : 'Current cart: ₹' + cart.total + '.' };
     else if (edit === 'ambiguous') answer = clarify('quantity');
     else if (edit === 'intent') answer = clarify('intent');
     else if (edit) answer = await applyEdit(call, state, cart, edit, c => { cart = c; });
     else if ('message' in input || 'browse' in input) {
-      delete state.lastEdited;
       metrics.fallback = 'browse' in input;
-      answer = await browse(provider, call, state, cart, 'message' in input ? input.message : '', signal, metrics,
-        'browse' in input ? input.browse : undefined);
+      const message = 'message' in input ? input.message : '';
+      const declared = interpret(message, state.limits, metrics.fallback ? undefined : state.pending, cart.constraints);
+      const key = 'question' in declared ? undefined : declared.correction;
+      if (key && state.cart && !isDeepStrictEqual(cart, state.cart)) answer = clarify('cart');
+      else if (key && declared.limits && (!cart.empty || cart.constraints[key] !== undefined)) {
+        // Only the named cap can be revised. All other restrictions can only tighten.
+        const limits = combine({ ...cart.constraints, [key]: declared.limits[key] }, declared.limits);
+        if (!state.cart || !cart.cart_revision) answer = clarify('cart');
+        else if (!limits) answer = clarify('change');
+        else {
+          cart = await call('update_order_constraints', { ...limits, revise: true, expected_revision: cart.cart_revision });
+          state.limits = limits;
+          if (state.lastQuery) Object.assign(state.lastQuery, limits);
+          const scope = key === 'max_total' ? 'Bag' : 'Per-item';
+          answer = { kind: 'cart', message: scope + ' cap updated to ₹' + limits[key] + '. Items unchanged.' +
+            (cart.reasons.length ? ' Review the bag restrictions before checkout.' : '') };
+        }
+      } else {
+        delete state.lastEdited;
+        answer = await browse(provider, call, state, cart, message, signal, metrics, declared,
+          'browse' in input ? input.browse : undefined);
+      }
       if (metrics.fallback) answer.message = 'Catalogue filters only (no AI). ' + answer.message;
     } else throw new CommerceFailure('MCP_CONTRACT');
   } catch (e) {
@@ -135,6 +142,7 @@ export async function execute(input: Turn, state: Conversation, provider: Provid
     state.history = [...state.history, { user: input.message, assistant: answer.message }].slice(-4);
   metrics.outcome = answer.kind;
   if (answer.error) metrics.code = answer.error.code;
+  if (metrics.code?.startsWith('MODEL_')) metrics.failure ??= { stage: 'controller' };
   metrics.elapsedMs = Math.round(performance.now() - start);
   if (metrics.usage.input) metrics.costUsd = estimateUsd(provider.model, metrics.usage);
   return { answer, cart, metrics };

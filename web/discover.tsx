@@ -83,7 +83,7 @@ export function Filters({
     );
   }
   return (
-    <form onSubmit={submit}>
+    <form className="browseFilters" onSubmit={submit}>
       <p>
         Search the catalogue without AI. Saved, chat and bag restrictions apply. New chat clears only chat
         filters.
@@ -192,6 +192,10 @@ export function Cards({
         <div className="reasons">
           <span>{diets[limits.diet]}</span>
           {limits.max_total && <span>Within {money(limits.max_total)}</span>}
+          {limits.max_price && <span>{money(limits.max_price)} per item</span>}
+          {limits.max_spice != null && (
+            <span>{limits.max_spice === 2 ? 'Mild · ' : ''}Spice ≤ {limits.max_spice}/5</span>
+          )}
           {!!limits.allergens.length && (
             <span>Excluding labels: {limits.allergens.map(label).join(', ')}</span>
           )}

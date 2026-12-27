@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ConfigError } from '../config/env.ts';
-import { proposal, ProviderFailure, readBoundedJson, type Diagnostic, type Proposal, type Provider } from './provider.ts';
+import { errorCategory, proposal, ProviderFailure, readBoundedJson, type Diagnostic, type Proposal, type Provider } from './provider.ts';
 
 export const freeModels = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'] as const;
 export const completionLimit = 600;
@@ -30,8 +30,6 @@ const choice = z.object({
 });
 const result = z.object({ choices: z.array(choice).length(1) });
 
-const errorCode = z.enum(['tool_use_failed', 'unsupported_parameter', 'invalid_request_error',
-  'rate_limit_exceeded', 'model_not_found', 'context_length_exceeded', 'invalid_api_key']);
 
 export function groq(env: NodeJS.ProcessEnv, reserve: Reserve, send: typeof fetch = fetch): Provider {
   const { model, key } = freeConfig(env);
@@ -42,7 +40,10 @@ export function groq(env: NodeJS.ProcessEnv, reserve: Reserve, send: typeof fetc
       diagnose?.({ ...event, stage: 'cancelled' });
       throw new ProviderFailure('MODEL_TIMEOUT');
     }
-    if (steps.length > 1) throw new ProviderFailure('MODEL_LIMIT');
+    if (steps.length > 1) {
+      diagnose?.(event);
+      throw new ProviderFailure('MODEL_LIMIT');
+    }
     const body = JSON.stringify({
       model, temperature: 0, reasoning_effort: 'low', include_reasoning: false, max_completion_tokens: completionLimit,
       messages: [{ role: 'system', content: instructions }, { role: 'user', content: context },
@@ -58,7 +59,10 @@ export function groq(env: NodeJS.ProcessEnv, reserve: Reserve, send: typeof fetc
     });
     // Budget a byte per token plus chat framing, with no speculative cache credit.
     const estimate = Buffer.byteLength(body) + 256 + completionLimit;
-    if (estimate > requestCeiling) throw new ProviderFailure('MODEL_LIMIT');
+    if (estimate > requestCeiling) {
+      diagnose?.(event);
+      throw new ProviderFailure('MODEL_LIMIT');
+    }
     let response: Response | undefined;
     let usage: Proposal['usage'] | undefined;
     try {
@@ -80,7 +84,7 @@ export function groq(env: NodeJS.ProcessEnv, reserve: Reserve, send: typeof fetc
             const envelope = z.object({ error: z.object({ code: z.unknown().optional(), type: z.unknown().optional() }) })
               .safeParse(await readBoundedJson(response).catch(() => null));
             const error = envelope.data?.error;
-            event.category = errorCode.safeParse(error?.code).data ?? errorCode.safeParse(error?.type).data ?? 'other';
+            event.category = errorCategory.safeParse(error?.code).data ?? errorCategory.safeParse(error?.type).data ?? 'other';
           } else await response.body?.cancel().catch(() => {});
           throw new ProviderFailure(response.status === 429 ? 'MODEL_RATE_LIMIT' : 'MODEL_UNAVAILABLE');
         }
@@ -100,6 +104,7 @@ export function groq(env: NodeJS.ProcessEnv, reserve: Reserve, send: typeof fetc
         });
       }
       signal.throwIfAborted();
+      event.stage = 'invalid_usage';
       if (usage.output > completionLimit) throw new ProviderFailure('MODEL_INVALID', usage);
       event.stage = 'response_schema';
       const raw = z.object({ choices: z.array(z.object({ finish_reason: z.string(),

@@ -62,13 +62,15 @@ The [evaluator guide](docs/EVALUATOR.md) has a PowerShell version and the full o
 
 | Check | Result | What it shows |
 |---|---|---|
-| Automated tests | 277 of 277, 35 files | Commerce rules, races, recovery, MCP, chat control and security, on real PostgreSQL |
+| Automated tests (local candidate) | 284 of 284, 37 files | Commerce rules, races, recovery, MCP, chat control, budget amendments and sanitized diagnostics, on real PostgreSQL |
 | Official samples, scripted model | 40 of 40 | The controller handles each case when the model's decision is supplied. **Not** model accuracy |
 | Official samples, live model | **24 of 40**; 10 of 17 planned orders completed | Real end-to-end behaviour, before the fixes below. No safety violations seen |
 | New synthetic requests, live model | 7 of 7; 5 unaided, 2 after the controller corrected the model | The main failure types from that run, after the fixes |
 | Production acceptance | Passed on 27 December 2026 | Web and MCP ordering, plus one live AI request |
 
 The 16 live failures came from three causes: malformed search arguments, unnecessary questions, and cuisines used as dish names. All three were fixed, but **the 40 samples have not been run again with the live model**. The seven synthetic requests ran one small Hinglish parsing fix before the released version. [Method and full results](docs/PHASE6.md).
+
+**Release candidate, not deployed.** The [local acceptance notes](docs/ACCEPTANCE.md#release-candidate--local-only) cover compound budget changes, preference chips, mobile controls, cancellation messaging and failure diagnostics. These checks used model fixtures, not live inference. The production evidence above still refers to `575ac72`.
 
 ## Known limits
 

@@ -18,14 +18,44 @@ export function combine(previous: Limits, next: Limits): Limits | undefined {
   return constraints.safeParse(kept).data;
 }
 
-type Interpretation = { question: Question; limits?: Limits | undefined } | { limits: Limits; corrected: boolean };
-// Backstop high-consequence omissions, not a general language parser. The server
-// still normalizes labels and decides whether an exclusion can be verified.
-export function amendment(text: string) {
-  return /^(?:actually[, ]+)?(?:(?:raise|lower|change|set|increase|reduce) (?:the |my )?(?:total |order )?budget to |actually[, ]+(?:under|within) )(?:₹|rs\.? ?|inr )?(\d{1,9})(?: rupees)?(?: is fine)?[.!]?$/i.exec(text.trim());
+type BudgetKey = 'max_price' | 'max_total';
+export type Interpretation = { question: Question; limits?: Limits | undefined } |
+  { limits: Limits; correction?: BudgetKey | undefined };
+
+// Only a complete user instruction can loosen a limit. Accept independent preference
+// clauses, not unparsed tails (negation, alternatives, other amounts or units).
+function amendment(text: string, previous: Limits, bag: Limits): { key: BudgetKey; value: number } | Question | undefined {
+  const clauses = text.trim().replace(/[.!]$/, '').replace(/^(?:please|bhai),? /, '')
+    .replace(/^(actually|ab),? /, '$1 ').split(/, (?:and |aur )?| (?:and|aur) /);
+  const instruction = clauses.shift()!;
+  const explicit = /^(?:actually )?(?:raise|lower|change|set|increase|reduce|decrease) (?:the |my )?(?:(total|order|per[- ]item) )?budget to (.+)$/.exec(instruction);
+  const refine = /^(?:actually (?:make it )?|make it |ab )(?:under|within|below|up to|at most) (.+)$/.exec(instruction);
+  const hindi = /^(?:(?:ab|actually) )?(?:budget (.+?) (?:kar do|karo|rakho)|(.+?) ke andar (?:kar do|rakho))$/.exec(instruction);
+  const amount = explicit?.[2] ?? refine?.[1] ?? hindi?.[1] ?? hindi?.[2];
+  if (!amount) return;
+  const match = /^(?:₹|rs\.?|inr)?\s*(\d{1,9})(?: rupees?| rs\.?)?(?: (each|per item|total|in total|overall))?(?: is fine)?(?: please)?$/.exec(amount);
+  if (!match || !Number(match[1])) return 'limit';
+  for (const clause of clauses) {
+    if (/^(?:keep (?:it )?|make it )?(?:mild|not spicy|veg|vegetarian|jain|no spice)$/.test(clause)) continue;
+    if (/^(?:kam (?:teekha|tikha|mirch)|mirch kam)(?: rakho)?$/.test(clause)) continue;
+    if (/^(?:avoid|without|no|exclude|bina) (?:peanuts?|tree nuts?|nuts?|gluten|eggs?|dairy|milk|soy|shellfish)$/.test(clause)) continue;
+    return 'limit';
+  }
+  const prefix = explicit?.[1];
+  const suffix = match[2];
+  const item = suffix === 'each' || suffix === 'per item';
+  if (prefix && suffix && prefix.startsWith('per') !== item) return 'budget';
+  if (!prefix && !suffix && (previous.max_price !== undefined || bag.max_price !== undefined)) return 'budget';
+  const key = item || prefix?.startsWith('per') ? 'max_price' : 'max_total';
+  const value = Number(match[1]);
+  for (const old of [previous[key], bag[key]]) {
+    if (old && ((/\b(?:lower|reduce|decrease)\b/.test(instruction) && value > old) ||
+      (/\b(?:raise|increase)\b/.test(instruction) && value < old))) return 'limit';
+  }
+  return { key, value };
 }
 
-export function interpret(message: string, previous: Limits, pending?: Question): Interpretation {
+export function interpret(message: string, previous: Limits, pending?: Question, bag: Limits = {}): Interpretation {
   const text = message.toLowerCase().replaceAll('’', "'").replace(/\s+/g, ' ')
     // Consume negated heat adjectives before the generic "<ingredient> nahi" rule.
     .replace(/\b(?:(?:zyada|zyaada|jyada|bahut) )?(?:spicy|teekha|tikha) nahin?\b/g, 'mild')
@@ -44,7 +74,7 @@ export function interpret(message: string, previous: Limits, pending?: Question)
   if (/\bjain\b/.test(text)) limits.diet = 'jain';
   else if (/\b(?:veg(?:etarian)?|no nonveg)\b/.test(text)) limits.diet = 'veg';
   if (ambiguousDiet) delete limits.diet;
-  if (/\b(?:mild|kam (?:teekha|tikha|mirch)|not spicy|no spicy|no spice)\b/.test(text)) limits.max_spice = 2;
+  if (/\b(?:mild|kam (?:teekha|tikha|mirch)|mirch kam|not spicy|no spicy|no spice)\b/.test(text)) limits.max_spice = 2;
   if (/\b(?:no spice|zero spice)\b/.test(text)) limits.max_spice = 0;
 
   const labels: string[] = [];
@@ -79,9 +109,14 @@ export function interpret(message: string, previous: Limits, pending?: Question)
   if (limits.max_spice !== undefined && /\b(?:very spicy|extra spicy|extra teekha)\b/.test(text))
     return ask('change');
 
-  if (/^actually[, ]+(?:under|within)/.test(text) && previous.max_price !== undefined) return ask('budget');
-  const correction = amendment(text);
-  if (/\b(?:raise|lower|change|increase|reduce|set) (?:the |my )?(?:total |order )?budget\b/.test(text) && !correction)
+  const correction = amendment(text, previous, bag);
+  if (typeof correction === 'string') return ask(correction);
+  if (correction) {
+    const { key, value } = correction;
+    const merged = combine({ ...previous, [key]: value }, limits);
+    return merged ? { limits: merged, correction: key } : ask('change');
+  }
+  if (/\b(?:raise|lower|change|increase|reduce|decrease|set) (?:the |my )?(?:total |order |per[- ]item )?budget\b/.test(text))
     return ask('limit');
   if (/\b(?:per person|per head|not under|not below|at least ₹)/.test(text)) return ask('budget');
   for (const m of text.matchAll(/\b(?:under|within|at most|up to|max(?:imum)?|below|budget(?: of)?)\s*(?:₹|rs\.?|inr)?\s*(\d{1,9})\b(?![.,]\d)\s*(minutes?|mins?|(?:rupees? |rs\.? )?(?:each|per item)|hours?|km)?/g)) {
@@ -92,12 +127,8 @@ export function interpret(message: string, previous: Limits, pending?: Question)
   }
   for (const m of text.matchAll(/(?:₹\s*)?(\d{1,9})\s*(?:ke andar|ka budget|cart cap|total cap|max\b|maximum (?:in total|total|overall|for (?:the )?(?:order|cart))\b)/g))
     limits.max_total = Math.min(Number(m[1]), limits.max_total ?? Infinity);
-  if (correction) limits.max_total = Number(correction[1]);
-  // Only a literal, unambiguous total correction replaces a browsing cap.
-  // It cannot revise the server's durable cart or the saved profile.
-  if (correction && !Number(correction[1])) return ask('limit');
-  const merged = combine(correction ? { ...previous, max_total: limits.max_total } : previous, limits);
-  return merged ? { limits: merged, corrected: !!correction } : { question: 'change' };
+  const merged = combine(previous, limits);
+  return merged ? { limits: merged } : { question: 'change' };
 }
 
 // Words that name no cuisine or dish: fillers, dayparts, diets and limits, English and Hinglish.

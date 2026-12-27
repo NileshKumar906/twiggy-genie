@@ -137,6 +137,9 @@ async function check(p: Page) {
   }
   await click('Browse food');
   assert(await dialog.evaluate((el) => el.contains(document.activeElement)));
+  await capture(p, 'browse-mobile');
+  await viewport(1440, 960);
+  await capture(p, 'browse-desktop');
   await p.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
   await viewport(1440, 960);
@@ -151,6 +154,26 @@ async function check(p: Page) {
   await field('Ask Genie').waitFor();
   await wait();
   console.log('PASS auth, onboarding, reload, keyboard and logout');
+  decision = { restaurant_id: 'R109', dish_name: 'Pani Puri', max_total: 350 };
+  await send('Recommend a good vegetarian dinner under ₹350.');
+  await p.getByText('Within ₹350').waitFor();
+  await send('Actually, make it under ₹420 and keep it mild.');
+  await p.getByText('Within ₹420').waitFor();
+  const latest = p.locator('.turn').last();
+  await latest.locator('.projection').first().getByText(/₹328 left/).waitFor();
+  await latest.locator('.reasons').scrollIntoViewIfNeeded();
+  await capture(p, 'amended-desktop');
+  await viewport(360, 800);
+  await latest.locator('.reasons').scrollIntoViewIfNeeded();
+  await capture(p, 'amended-mobile');
+  await latest.locator('.reasons').getByText('Mild · Spice ≤ 2/5').waitFor();
+  for (const selector of ['.avatar', '.mobileCart', '.send', '.toolbar button', '.restaurant']) {
+    const box = await p.locator(selector).first().boundingBox();
+    assert(box && box.width >= 44 && box.height >= 44, selector + ' touch target');
+  }
+  await viewport(1440, 960);
+  await click('New chat');
+  await wait();
   decision = { diet: 'veg', max_total: 250 };
   let release!: () => void;
   gate = new Promise((resolve) => {
@@ -232,6 +255,7 @@ async function check(p: Page) {
   await click(/^Confirm again/);
   await p.getByText(/Order confirmed/).waitFor();
   assert.equal(await orderCount(), 1);
+  await dialog.getByText(/You can cancel until/).waitFor();
   await capture(p, 'tracking');
   await click('Cancel order');
   await click('Yes, cancel order');
@@ -275,6 +299,10 @@ async function check(p: Page) {
     );
     await click('Refresh status');
     await p.getByRole('heading', { name: stage, exact: true }).waitFor();
+    if (stage === 'preparing') {
+      await dialog.getByText(/Cancellation is unavailable because/).waitFor();
+      assert.equal(await button('Cancel order').count(), 0);
+    }
   }
   await service.db.$client.query(
     "UPDATE orders SET created_at=created_at - interval '1 day' WHERE cancelled_at IS NULL",

@@ -1,5 +1,17 @@
 # Production acceptance
 
+## Release candidate · local only
+
+This candidate has **not** been deployed. The previous production acceptance below remains the baseline. The independent browser review reproduced a stale ₹350 total after an explicit change to ₹420 with mild spice. The parser treated the new amount as an additional ceiling, so the tighter limit won. The correction recognizes scoped English and Hinglish amendments, keeps other restrictions, and revalidates an observed bag against its revision. A saved profile budget is still a warning, not an order cap.
+
+Local verification: 284/284 tests in 37 files, typecheck, production build and Chrome acceptance. With deterministic model fixtures and real local MCP/PostgreSQL, a stale ₹350 proposal could not undo the ₹420 amendment. Four ₹92 items (₹368) checked out; five (₹460) were refused. Lowering a cap below an existing bag blocked checkout and revoked its earlier preview. A concurrent bag change required review. Desktop and mobile layouts showed the amended cap, mild chip and ₹328 left for a ₹92 suggestion. Browse arrows and touch targets were adjusted. Tracking explains cancellation before and after preparation; the eligibility window is unchanged.
+
+The reported 27–30 second browser waits were not server response times: the two measured server requests took 1.599 and 1.104 seconds. Measure streaming completion at the final `done` event; closing the reader afterward is not itself a failure. The cause of the separate 13:23 IST AI failure remains unknown.
+
+For future failures, the server's structured `genie` event retains the existing model error code and adds `failure.stage`, provider HTTP `status` when available and an allowlisted HTTP `category` (otherwise `other`). An HTTP 200 can still fail response validation. No prompts, provider messages, bodies, user identifiers, catalogue values or credentials belong in these diagnostics. No automatic inference retry. The diagnostics are not returned to the browser.
+
+After a separately approved web deployment, verify readiness and repeat the two-turn journey with authorized live AI access. No migration, seed, configuration change or maintenance deployment is required for this diff.
+
 ## Current release · 27 December 2026
 
 **Accepted: the complete web app, MCP server and AI chat are live** on revision `575ac721717a1314a9c68136a452b54560d01985`, at [web-production-e4e22d9d.up.railway.app](https://web-production-e4e22d9d.up.railway.app). This is not a guarantee of availability or of model accuracy.

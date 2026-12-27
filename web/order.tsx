@@ -469,6 +469,13 @@ export function Track({
               ))}
             </ol>
           )}
+          {order.status !== 'CANCELLED' && (
+            <p>
+              {order.can_cancel
+                ? 'You can cancel until the kitchen starts preparing your order.'
+                : 'Cancellation is unavailable because the kitchen has already started preparing your order.'}
+            </p>
+          )}
           {order.items.map((i) => (
             <div className="row reviewLine" key={i.dish_id}>
               <span>

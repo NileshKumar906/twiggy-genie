@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import * as wire from '../mcp/schemas.ts';
 import type { Cart, Limits, Tool } from './mcp.ts';
-import type { Proposal } from './provider.ts';
+import type { failureDiagnostic, Proposal } from './provider.ts';
 
 export const sensitive = /(?:bearer\s+|(?:sk-|gsk_)[\w-]{8,}|[\w-]{43,}|\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b|\S+@\S+\.\w+)/i;
 const text = z.string().trim().min(1).max(1000).refine(s => !sensitive.test(s));
@@ -86,6 +86,7 @@ export type Conversation = {
 export function fresh(): Conversation { return { history: [], limits: {}, options: [], cart: null }; }
 
 export type Metrics = {
+  failure?: ReturnType<typeof failureDiagnostic>;
   preferenceGuard?: boolean;
   // Field names of unsupported model guesses the controller removed. Never the values.
   relaxed?: string[];

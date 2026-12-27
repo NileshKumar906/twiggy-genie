@@ -139,6 +139,17 @@ select {
   font-weight: 500;
   min-width: 0;
 }
+@media (forced-colors: none) {
+  .browseFilters select {
+    appearance: none;
+    padding-right: 36px;
+    background-image: linear-gradient(45deg, transparent 49%, currentColor 51%),
+      linear-gradient(135deg, currentColor 49%, transparent 51%);
+    background-position: right 19px center, right 14px center;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+  }
+}
 input::placeholder,
 textarea::placeholder {
   color: #81776e;
@@ -1161,9 +1172,12 @@ dialog::backdrop {
     gap: 3px;
     padding: 5px;
   }
-  .avatar {
-    min-height: 34px;
-    width: 34px;
+  button, .check, .restaurant {
+    min-height: 44px;
+  }
+  .avatar, .mobileCart, .icon, .send {
+    min-width: 44px;
+    height: 44px;
   }
   .layout {
     padding-block: 12px max(10px, env(safe-area-inset-bottom));
@@ -1240,10 +1254,6 @@ dialog::backdrop {
   .status {
     min-height: 18px;
     padding-block: 3px;
-  }
-  .send {
-    width: 42px;
-    height: 42px;
   }
   .cards {
     grid-template-columns: 1fr;

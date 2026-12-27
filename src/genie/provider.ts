@@ -11,11 +11,26 @@ export const proposal = z.strictObject({
 });
 export type Proposal = z.infer<typeof proposal>;
 export type ToolDefinition = { name: string; description: string; parameters: object; schema?: z.ZodType };
-// Only the synthetic focus driver installs this observer. Never pass through provider text.
+// Evaluation can inspect schema metadata. Web logs use only the projection below.
 export type Diagnostic = { stage: string; status?: number; category?: string; finish?: string;
   calls?: number; usageAvailable: boolean; issue?: string;
   // Rejected arguments: our own schema's field names and slot counts, never model text.
   field?: string; fields?: string[]; slots?: { named: boolean; exact: boolean }[] };
+export const errorCategory = z.enum(['tool_use_failed', 'unsupported_parameter', 'invalid_request_error',
+  'rate_limit_exceeded', 'model_not_found', 'context_length_exceeded', 'invalid_api_key']);
+const failureStage = z.enum(['preflight', 'reservation', 'transport', 'http', 'response_body', 'missing_body',
+  'invalid_usage', 'missing_usage', 'settlement', 'response_schema', 'incomplete', 'refused', 'missing_tool',
+  'unexpected_finish', 'duplicate_call', 'unknown_tool', 'argument_json', 'argument_schema', 'proposal_schema',
+  'malformed_json', 'timeout', 'cancelled', 'controller', 'provider']);
+
+// Never spread a diagnostic into logs: even strings supplied as labels are untrusted.
+export function failureDiagnostic(event: Diagnostic) {
+  const stage = failureStage.safeParse(event.stage).data ?? (event.stage === 'ok' ? 'controller' : 'provider');
+  const category = stage === 'http' && (errorCategory.safeParse(event.category).data ?? 'other');
+  const status = event.status;
+  return { stage, ...(category ? { category } : {}),
+    ...(typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599 ? { status } : {}) };
+}
 export type ModelRequest = {
   diagnose?: (event: Diagnostic) => void;
   instructions: string;
