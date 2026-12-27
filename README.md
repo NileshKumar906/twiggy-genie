@@ -135,7 +135,7 @@ External clients must show the preview and get the user's consent before calling
 | Unseen shopping phrases, first run | **38/45** | Bag-edit wording set aside before scoring, run once. The previous release scored 15/45. Tests the parser, not the model. |
 | All shopping phrases, after refinement | **212/214** | Development result: the vocabulary was widened after the first run. The previous release scored 117/214. |
 | Frozen lunch and dinner searches | **69/69** | First suggestion is a main dish, up from 49/69. Six cities, scripted search arguments, part of a 114-case set. |
-| Production acceptance | **Passed** | Access, tools and catalogue on the current release. Full web and MCP ordering, and a live AI conversation, on earlier releases the same day. |
+| Production acceptance | **Passed** | On the current release: access, tools, catalogue and [one live AI conversation](docs/ACCEPTANCE.md#live-ai-check-on-this-release) with bag edits and an order preview. Completed web and MCP orders were checked on an earlier release the same day. |
 
 ### A real production failure, reproduced and fixed
 
@@ -156,7 +156,7 @@ Only the two rows marked "live model" and the production checks involved real AI
 
 The 16 live failures came from malformed search arguments, unnecessary questions and cuisines used as dish names. All three causes were fixed, but **the 40 official cases have not been rerun with the live model since**. They contain only 13 distinct requests and were used during development, so they are not a blind benchmark.
 
-Live revision: `65e124dd8d87144bf7b97f5107496230acd0604b` · deployed 27 December 2026. Later documentation-only commits do not change the running application. Natural bag edits and lunch and dinner ranking are new in this revision and have not yet been tried with the live model.
+Live revision: `65e124dd8d87144bf7b97f5107496230acd0604b` · deployed 27 December 2026. Later documentation-only commits do not change the running application. Natural bag edits and lunch and dinner ranking are new in this revision. In one live conversation, "I want the second one" added the right dish and a question about removing it changed nothing. The follow-up lost the dinner preference, and "make it one" asked which item instead of changing the quantity.
 
 [Evaluation methodology and historical results](docs/PHASE6.md) · [Production acceptance and remaining gaps](docs/ACCEPTANCE.md) · [CI runs](https://github.com/NileshKumar906/twiggy-genie/actions)
 

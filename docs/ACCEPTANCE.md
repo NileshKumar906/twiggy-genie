@@ -27,9 +27,29 @@
 | Settings | Variables, AI settings and sealed secrets unchanged. The database and cleanup services were not redeployed |
 | Logs and cleanup | No errors in the application log after startup. The scheduled cleanup ran normally |
 
-No order was placed and no AI request was sent. The previous release is available for rollback without a database change; a rollback has not been exercised on production.
+These checks placed no orders and used no AI. The previous release is available for rollback without a database change; a rollback has not been exercised on production.
 
-**Not shown:** how the live model behaves with these changes, and chat bag edits in a signed-in production session. Both were tested only with a scripted model. Known gaps: a follow-up such as "make it mild" loses the lunch or dinner preference, "snack" as a search word finds nothing, and questions about displayed dishes are not answered.
+### Live AI check on this release
+
+An AI-driven browser test signed in with the evaluator account (vegetarian; dairy, shellfish and tree nuts excluded). It sent two AI messages with no retries, then used ordinary shopping phrases that need no AI. This is one conversation, not a measure of accuracy.
+
+| Step | Result |
+|---|---|
+| "Recommend a good vegetarian dinner under ₹350." | 3 different dishes from 3 restaurants, all within ₹350. Shown after 1.436 seconds |
+| "Actually, make it under ₹420 and keep it mild." | The limit changed to ₹420, the mild limit (2 of 5) was applied, and the diet and allergen exclusions stayed. Shown after 1.349 seconds. Two of the three dishes were snacks or street food: the dinner preference was lost |
+| "I want the second one." | The second dish on screen was added, quantity one, without AI |
+| "Can I remove the first item?" | Treated as a question. The bag did not change |
+| "Make it one." | **Asked which item was meant; no quantity was changed.** A quantity change by chat has therefore not been shown live on this release |
+| Review order | The preview showed the item, total and limits, then was closed without approval |
+| "Clear my bag." | The bag and its temporary limits were cleared without AI |
+
+No unauthorized bag change or safety violation was observed, and no order was placed.
+
+**What the server log confirms:** exactly two AI requests, neither failed; one bag addition; no bag change attempted for the two questions; and one clear. The review was requested twice, and both requests match the size of a plain preview, with no approval. The log does not record message text, dish names or what appeared on screen. Those, and the response times, come from the browser report.
+
+**AI capacity** after the test was estimated from earlier records and server logs at about 41 of 100 daily requests. The production quota records were not read directly.
+
+**Known gaps:** a follow-up such as "make it mild" loses the lunch or dinner preference, "make it one" can ask which item even when the bag holds only one, "snack" as a search word finds nothing, and questions about displayed dishes are not answered.
 
 ## Previous release · revision `2355945` · 27 December 2026
 
@@ -82,8 +102,8 @@ The bag was emptied afterwards and no order was placed. Times were measured in t
 |---|---|
 | Availability through 31 January 2027 | **Not confirmed.** The hosting trial ends before that date |
 | Official samples with the live model | 24 of 40 before the later fixes; not run again since. [Results](PHASE6.md) |
-| Ordering on the current release | Approval, tracking and cancellation were checked live on revision `575ac72` and in automated tests, not repeated live since |
-| Live AI on the current release | Not checked. The last live conversation was on revision `2355945` |
+| Ordering on the current release | The order preview was checked live. No completed checkout: approval, tracking and cancellation were checked live on revision `575ac72` and in automated tests, not repeated live since |
+| Live AI on the current release | [One conversation](#live-ai-check-on-this-release) passed, with two AI requests. A quantity change by chat was not shown live |
 | Access from a second network | MCP ordering and AI chat not yet checked |
 | Monitoring and load | No external monitoring; no load test of the hosted service |
 | Appearance | Dropdown arrows in the preferences and browse forms are slightly misaligned |
