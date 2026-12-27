@@ -8,7 +8,7 @@ An English and Hinglish food-ordering agent with a live web experience, an authe
 
 [**Try the live app**](https://web-production-e4e22d9d.up.railway.app) · [**Evaluator guide**](docs/EVALUATOR.md) · [**Five-minute demo**](docs/DEMO.md) · [**Architecture**](ARCHITECTURE.md)
 
-[![Linux CI](https://github.com/NileshKumar906/twiggy-genie/actions/workflows/linux.yml/badge.svg)](https://github.com/NileshKumar906/twiggy-genie/actions/workflows/linux.yml) ![Regression tests](https://img.shields.io/badge/regression_tests-325%2F325-238636) ![MCP tools](https://img.shields.io/badge/MCP-13_tools-2563eb) ![Inference spend](https://img.shields.io/badge/paid_inference-%E2%82%B90-238636)
+[![Linux CI](https://github.com/NileshKumar906/twiggy-genie/actions/workflows/linux.yml/badge.svg)](https://github.com/NileshKumar906/twiggy-genie/actions/workflows/linux.yml) ![Regression tests](https://img.shields.io/badge/regression_tests-424%2F424-238636) ![MCP tools](https://img.shields.io/badge/MCP-13_tools-2563eb) ![Inference spend](https://img.shields.io/badge/paid_inference-%E2%82%B90-238636)
 
 India AI Open · Round 2 · AI Engineer (Build) · Solo, AI-assisted project
 
@@ -52,7 +52,7 @@ Twiggy Genie enforces these rules in code, across 120 restaurants and 3,000 dish
 | Capability | Engineering approach |
 | :--- | :--- |
 | Contextual discovery | English and Hinglish requests, follow-up preferences, grounded alternatives and clarification when necessary. |
-| Natural bag edits | "I want the second one", "dusra wala bhi add karo" and "add two of the first and one of the second" are read by code, without an AI request. A message with a word the parser does not know changes nothing. |
+| Natural bag edits | "I want the second one", "dusra wala bhi add karo" and "add two of the first and one of the second" are read by code, without an AI request. A question, an unknown word or symbol, or an unclear quantity changes nothing. |
 | Reliable shopping | Catalogue-derived prices, dietary labels, availability and estimated delivery times; deterministic ranking and cart edits. |
 | Constraint enforcement | Diet, allergy exclusions and stated price caps are checked again when the cart changes, at review and at placement. A saved budget alert is a warning, not a cap. |
 | Safe authorization | The model cannot write to the cart or authorize an order. Approval happens on a separate review screen; orders above ₹2,000 need a second one. |
@@ -128,7 +128,7 @@ External clients must show the preview and get the user's consent before calling
 
 | Verification | Result | Interpretation |
 | :--- | :--- | :--- |
-| Automated regression suite | **325/325** · 39 files | Commerce rules, concurrency, MCP, approval, ranking and language handling, on real PostgreSQL. |
+| Automated regression suite | **424/424** · 40 files | Commerce rules, concurrency, MCP, approval, ranking and language handling, on real PostgreSQL. |
 | Official cases, scripted model | **40/40** | Tests the controller with supplied model decisions. Not model accuracy. |
 | Official cases, live model | **24/40** | Before the fixes described below. 35 AI requests, 10 of 17 planned orders tracked, no recorded safety violations. |
 | Targeted synthetic cases, live model | **7/7** | After those fixes, before revision `2355945`. Five unaided, two corrected by the controller. Too small to show general accuracy. |

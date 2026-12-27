@@ -69,15 +69,16 @@ export async function execute(input: Turn, state: Conversation, provider: Provid
   let answer: Answer;
   let edit: ReturnType<typeof command>;
   const priorLimits = state.limits;
+  let moved = false;
   try {
     cart = await call('view_cart', {});
+    moved = !!state.cart && !isDeepStrictEqual(cart, state.cart);
     edit = command(input, state, cart);
     if (shows)
       answer = { kind: 'cart', message: cart.empty ? 'Your cart is empty.' : 'Current cart: ₹' + cart.total + '.' };
     else if (edit === 'ambiguous') answer = clarify('quantity');
     // Never number a bag that has since changed: the reply would act on a different list.
-    else if (edit && 'ask' in edit) answer = edit.ask.question === 'selection' && state.cart && !isDeepStrictEqual(cart, state.cart)
-      ? clarify('cart') : edit.ask;
+    else if (edit && 'ask' in edit) answer = moved && edit.ask.question !== 'checkout' ? clarify('cart') : edit.ask;
     else if (edit) answer = await applyEdit(call, state, cart, edit, c => { cart = c; });
     else if ('message' in input || 'browse' in input) {
       metrics.fallback = 'browse' in input;
@@ -139,11 +140,13 @@ export async function execute(input: Turn, state: Conversation, provider: Provid
   if (typeof edit !== 'object' || !('action' in edit) || edit.action !== 'suggest' || !answer.options) delete state.replaceFrom;
   // Keep only the displayed, price-bound set after a confirmed add.
   // The list on screen stays selectable after an edit, a refusal or a question about it. Prices and rules are
-  // checked again on every add. A new search, a changed cart or an unknown outcome drops it.
+  // checked again on every add. A search that was tried, even without success, a bag changed elsewhere or an unknown
+  // outcome drops it, so an old position can never be applied to a newer bag.
   const replaced = typeof edit === 'object' && 'action' in edit && (edit.action === 'swap' || edit.action === 'suggest');
-  const settled = answer.kind === 'cart' || (['selection', 'quantity', 'intent', 'checkout'].includes(answer.question ?? '')
-    && (typeof edit === 'object' || isDeepStrictEqual(cart, state.cart)))
-    || (answer.kind === 'error' && cart !== null && answer.error?.code !== 'UNCERTAIN');
+  const searched = metrics.calls.some(c => c.name === 'search_restaurants' || c.name === 'get_menu');
+  const settled = !moved && (answer.kind === 'cart'
+    || (['selection', 'quantity', 'intent', 'checkout'].includes(answer.question ?? '') && (typeof edit === 'object' || !searched))
+    || (answer.kind === 'error' && typeof edit === 'object' && cart !== null && answer.error?.code !== 'UNCERTAIN'));
   if (answer.options || replaced || !settled) state.options = answer.options ?? [];
   state.cart = cart;
   if (answer.retained) state.retained = answer.retained;

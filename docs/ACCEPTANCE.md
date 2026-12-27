@@ -6,7 +6,8 @@ Natural bag edits in chat and meal-aware ranking. No migration, dependency, sett
 
 | Check, scripted model on the merged code | Result |
 |---|---|
-| Regression suite | 325 of 325 in 39 files |
+| Regression suite | 424 of 424 in 40 files |
+| Messages that must not change the bag | 99 checks for questions, unreadable text, signs, unclear quantities and outdated lists, including requests that must still work. 69 failed on the first merged candidate, `0c72f0b`, which was held back; all pass now |
 | Official samples | 40 of 40; 17 planned orders placed and tracked. Tests the controller, not the model |
 | Shopping phrases, unseen set, first run | 38 of 45; previous release 15 of 45 |
 | Shopping phrases, all sets, after refinement | 212 of 214; previous release 117 of 214. A development result |

@@ -60,7 +60,7 @@ const idioms: [RegExp, string][] = [
 ];
 
 type Token = { kind: string; word: string; n?: number };
-type Item = { quantity?: number; at?: number; pick?: 'cheapest' | 'fastest'; name: string[]; id?: string; more?: boolean;
+type Item = { quantity?: number; leads?: boolean; at?: number; pick?: 'cheapest' | 'fastest'; name: string[]; id?: string; more?: boolean;
   this?: boolean; unit?: boolean; these?: boolean; last?: boolean; noun?: boolean };
 type Dish = { dish_id: string; name: string };
 
@@ -74,7 +74,35 @@ const covers = (name: string, wanted: string[]) => {
   return wanted.every(word => have.includes(word) || have.includes(word.replace(/s$/, '')) || have.includes(word.replace(/es$/, '')));
 };
 
+// Only these characters are understood. Any other script, sign or symbol may carry meaning, such as "मत" (don't).
+const readable = /^[a-z0-9\s.,!?;:'"“”&+#()/…–—−-]*$/;
+// "-2", "1.5" and "1/2" are not quantities. A dash is harmless only inside a word.
+const unsafeNumber = (text: string) => /[-–—−]/.test(text.replace(/(?<=[a-z])-(?=[a-z])/g, ' ')) || /\.\d|\d\s*\/\s*\d/.test(text);
+
+// "Can you add it?" asks me to act. "Can I remove it?" and "would I need to" only ask. Any auxiliary left over after
+// the request forms are taken out makes the message a question or a supposition, with or without a question mark.
+function hypothetical(text: string, adding: boolean) {
+  const rest = text
+    .replace(/\b(?:can|could) you\b|\b(?:will|would) you\b(?! (?:(?:please|also|just|now) )*(?:need|want|take|pick|choose|select|get(?! me| us))\b)/g, ' ask ')
+    .replace(adding ? /\b(?:can|could|may) (?:i|we) (?:(?:please|also|just) )*(?:have|get)\b(?! rid)/g : /$^/, ' ask ')
+    .replace(/\b(?:i|we)(?:'ll|'d| will| would) (?:(?:please|also|just|now) )*(?:have|take|get|like)\b/g, ' ask ');
+  return /\b(?:can|could|will|would|may|do (?:i|we|you)|is (?:the|it|this|that|my))\b|'(?:ll|d)\b/.test(rest)
+    || (rest === text && text.includes('?') && !/\b(?:please|pls|plz)\b/.test(text));
+}
+
 export function read(message: string, state: Conversation, cart: Cart | null): Reading {
+  const text = message.toLowerCase().replaceAll('’', "'").replace(/\s+/g, ' ').trim();
+  if (!readable.test(text)) return;
+  const reading = parse(message, state, cart);
+  if (!reading || 'ask' in reading) return reading;
+  if (unsafeNumber(text)) return { ask: { ...clarify('quantity'), message: 'Nothing changed. Please give a whole number of plates, from 1 to 99.' } };
+  if (hypothetical(text, reading.action === 'add' || reading.action === 'meal'))
+    return { ask: { ...clarify('intent'), message: 'Nothing changed. That sounded like a question. If you want me to do it, say it as an instruction, '
+      + 'for example ' + (reading.action === 'clear' ? '“clear my bag”.' : reading.action === 'remove' ? '“remove the first item”.' : '“add the first one”.') } };
+  return reading;
+}
+
+function parse(message: string, state: Conversation, cart: Cart | null): Reading {
   let text = ' ' + message.toLowerCase().replaceAll('’', "'").replace(/\s+/g, ' ').trim() + ' ';
   const asking = /\?\s*$/.test(message);
   for (const [pattern, replacement] of idioms) text = text.replace(pattern, replacement);
@@ -98,6 +126,8 @@ export function read(message: string, state: Conversation, cart: Cart | null): R
     else if (word === 'do' && (hindi || dish(raw[i + 1] ?? ''))) tokens.push({ kind: 'number', word, n: 2 });
     else if (word === 'doit') tokens.push({ kind: 'do', word });
     else if (word === 'cheapest' || word === 'fastest') tokens.push({ kind: 'pick', word });
+    // "Is" means "this" in Hinglish only. "The second one is in my bag" asks for nothing.
+    else if (word === 'is' && !hindi) return;
     else if (/^d\d{4}$/.test(word)) tokens.push({ kind: 'id', word });
     else if (word === 'combo' && options.some(o => o.type === 'meal')) tokens.push({ kind: 'noun', word });
     else if (vocabulary.has(word)) tokens.push({ kind: vocabulary.get(word)!, word });
@@ -114,33 +144,45 @@ export function read(message: string, state: Conversation, cart: Cart | null): R
   if (tokens.every(t => t.kind === 'skip')) return yes.test(text) && !/\bthank/.test(text) && !state.pending && options.length && !asking
     ? ask('intent', 'Nothing changed yet. ' + listed(false)) : undefined;
 
-  let item: Item = { name: [] }, positions = false, unclear = false;
+  // "Shared": a quantity that could belong to one dish or to each of several.
+  let item: Item = { name: [] }, positions = false, unclear = false, shared = false;
   const target = (i: Item) => i.at !== undefined || !!i.pick || !!i.id || !!i.name.length || !!i.this || !!i.these || !!i.last;
   const close = () => {
     const last = items.at(-1);
-    // "The third, two plates": a counted unit completes the dish before it.
-    if (last && item.unit && item.quantity !== undefined && !target(item) && !item.more && last.quantity === undefined) last.quantity = item.quantity;
+    // "The third, two plates": a counted unit completes the dish before it, if there is only one.
+    if (last && item.unit && item.quantity !== undefined && !target(item) && !item.more && last.quantity === undefined) {
+      last.quantity = item.quantity;
+      if (items.length > 1) shared = true;
+    }
     else if (target(item) || item.quantity !== undefined || item.more) items.push(item);
     item = { name: [] };
   };
+  const editsQuantity = (has('set') || has('do')) && !has('add') && !has('buy') && !has('want');
   for (const [i, token] of tokens.entries()) {
     const { kind, n } = token, next = tokens[i + 1], before = tokens[i - 1];
     if (kind === 'and') { close(); continue; }
     if (kind === 'mark') { positions = true; continue; }
     if (kind === 'at') {
       if (target(item)) unclear = true;
-      // "The first two" are two dishes; "the first one, two plates" is a quantity.
-      if (n === 1 && next?.kind === 'number' && next.n! > 1 && !has('set') && !has('do') && tokens[i + 2]?.kind !== 'unit') {
+      // "The first two" are two dishes; "the first one, two plates" and "pehla do plate" are quantities.
+      if (n === 1 && next?.kind === 'number' && next.n! > 1 && !has('set') && !has('do') && !(hindi && tokens[i + 2]?.kind === 'unit')) {
+        if (item.quantity !== undefined || tokens[i + 2]?.kind === 'unit') shared = true;
         for (let at = 1; at <= next.n!; at++) items.push({ name: [], at });
         tokens[i + 1] = { kind: 'skip', word: next.word };
         item = { name: [] };
       } else item.at = n!;
     } else if (kind === 'number') {
-      if (token.word === 'one' && (target(item) || before?.kind === 'definite')) { item.noun = true; if (!target(item)) unclear = true; }
+      const later = tokens.slice(i + 1).some(t => t.kind === 'number');
+      // "Make it one" and "set the first to one" are quantities; "change this one" and "make the second one" are not.
+      const amount = editsQuantity && !later && (before?.kind === 'to' || before?.kind === 'number' || before?.kind === 'noun' || before?.word === 'it');
+      if (token.word === 'one' && !amount && (target(item) || before?.kind === 'definite')) { item.noun = true; if (!target(item)) unclear = true; }
       else if (positions && item.at === undefined && (before?.kind === 'mark' || before?.kind === 'and')) item.at = n!;
       else if (item.quantity !== undefined) unclear = true;
-      else item.quantity = n!;
-    } else if (kind === 'last') item.last = true;
+      else { item.quantity = n!; item.leads = !target(item); }
+    } else if (kind === 'last') {
+      item.last = true;
+      if (next?.kind === 'number' && next.n! > 1 && !has('set') && !has('do') && !hindi) shared = true;
+    }
     else if (kind === 'pick') item.pick = token.word as 'cheapest' | 'fastest';
     else if (kind === 'id') { if (target(item)) unclear = true; item.id = token.word.toUpperCase(); }
     else if (kind === 'name') item.name.push(token.word);
@@ -151,6 +193,11 @@ export function read(message: string, state: Conversation, cart: Cart | null): R
     else if (kind === 'unit') item.unit = true;
   }
   close();
+  // "Two of the first and second", "the first and second, two plates", "two of both".
+  const counted = items.filter(i => i.quantity !== undefined);
+  if (counted.length && (has('both') || has('all'))) shared = true;
+  if (items.length > 1 && counted.length === 1 && ((counted[0] === items[0] && items[0]!.leads && items.every(i => i.at !== undefined || i.last))
+    || (counted[0] === items.at(-1) && !items.at(-1)!.leads))) shared = true;
 
   const taking = has('add') || has('buy') || has('want');
   const removing = has('remove'), clearing = has('clear'), setting = has('set') || has('do');
@@ -171,6 +218,8 @@ export function read(message: string, state: Conversation, cart: Cart | null): R
   const positional = items.length > 0 && items.every(i => i.at !== undefined || i.last);
   const first = items[0] ?? { name: [] };
   const editing = removing || (setting && !taking && (has('set') || first.quantity !== undefined) && !first.more);
+  if (shared) return ask('quantity', 'Nothing changed. How many of each? For example, '
+    + (editing ? '“make the first item two”.' : '“add two of the first and one of the second”.'));
   if (unclear) return ask('selection', listed(editing));
   if (editing) return edit();
   // Without a verb, only a position in the list on screen, "one more", or the answer to my own question counts.

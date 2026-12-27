@@ -10,7 +10,8 @@ The sections below were written at the end of each phase, so statements such as 
 
 - **Claude Code** replaced the fixed bag-edit phrases with a closed-vocabulary parser, wrote its phrase sets and tests, and merged both changes.
 - **Codex** implemented meal-aware ranking in a separate worktree, with its own frozen cases and independent bag-edit probes.
-- Phrase cases were written by Claude Code, some from themes the operator supplied. They measure code with a scripted model, not live understanding. No live AI requests were used.
+- Phrase cases were written by Claude Code, some from themes the operator supplied. They measure code with a scripted model, not live understanding.
+- **Codex** then reviewed the merged candidate and found that some questions, unreadable text and unclear quantities still changed the bag. Claude Code reproduced each with a failing test first and corrected them before release. No live AI requests were used.
 
 ## Release · 27 December 2026
 
