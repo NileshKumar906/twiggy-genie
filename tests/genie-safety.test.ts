@@ -67,8 +67,12 @@ test('explicit, displayed IDs only; no model call can turn a browse or a negatio
   const first = await chat('show a dosa');
   const unknown = await chat('add 1 D0002', first.continuation);
   expect(unknown.answer.question).toBe('selection');
+  // A negated edit is understood and refused without asking the model at all.
+  const negated = await chat('please do not add 1 D0001', unknown.continuation);
+  expect(negated.answer.question).toBe('intent');
+  expect(negated.assistance).toBe('deterministic');
   steps.push(action('add_to_cart', { dish_id: 'D0001', quantity: 1 }));
-  const refused = await chat('please do not add 1 D0001', unknown.continuation);
+  const refused = await chat('maybe do not add 1 D0001 yet', negated.continuation);
   expect(refused.answer.error.code).toBe('MODEL_INVALID');
   expect((await a.call('/cart')).total).toBe(0);
 });

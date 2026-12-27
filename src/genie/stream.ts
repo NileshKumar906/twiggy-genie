@@ -11,6 +11,7 @@ const labels: Record<Progress['action'], [string, string]> = {
   set: ['Updating the quantity', 'Quantity response received'],
   remove: ['Removing the selected item', 'Removal response received'],
   swap: ['Replacing the selected item', 'Replacement response received'],
+  clear: ['Emptying your bag', 'Clear response received'],
 };
 export function describeProgress(operation: Progress): GenieEvent {
   const [start, end] = labels[operation.action];

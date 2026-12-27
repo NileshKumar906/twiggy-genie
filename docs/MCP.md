@@ -52,10 +52,10 @@ Five additional tools, each returning Cart:
 | update_cart_item | `dish_id`, `quantity`, `restaurant_id?` | “Make it two” sets two, not two more. |
 | remove_from_cart | `dish_id` | Delete one line without changing other lines or restrictions. |
 | swap_cart_item | `from_dish_id`, `dish_id`, `quantity`, `restaurant_id?` | Replace an existing line at the same restaurant with a different selection, in one transaction. Failure preserves the old line. |
-| clear_cart | `confirm_clear: true` | Explicitly abandon all items and temporary constraints, never the profile. Do not use as a fallback for a conflict. |
+| clear_cart | `confirm_clear: true`, `expected_revision?` | Explicitly abandon all items and temporary constraints, never the profile. Do not use as a fallback for a conflict. |
 | update_order_constraints | L; `revise?` boolean, `reset?` array | Tighten by default. Only explicitly approved revisions may change a named temporary field. |
 
-**Conditional edits (local 4B.1, additive).** `view_cart` and successful cart writes also return an opaque `cart_revision`. Pass it as `expected_revision` to add_to_cart, update_cart_item, remove_from_cart, swap_cart_item or update_order_constraints. Add, set and swap also accept `expected_unit_price` in INR; this is a comparison, not a client-supplied selling price. The server checks owner/profile/cart identity and version under lock and checks the selected price before commit. On `CART_CHANGED`, refresh, re-present and get another decision. Use the **new** revision after every successful write, including a restriction update. This is not a retry key or approval proof. Omission preserves unconditional legacy behavior; clear and checkout contracts are unchanged.
+**Conditional edits (local 4B.1, additive).** `view_cart` and successful cart writes also return an opaque `cart_revision`. Pass it as `expected_revision` to add_to_cart, update_cart_item, remove_from_cart, swap_cart_item, clear_cart or update_order_constraints. Add, set and swap also accept `expected_unit_price` in INR; this is a comparison, not a client-supplied selling price. The server checks owner/profile/cart identity and version under lock and checks the selected price before commit. On `CART_CHANGED`, refresh, re-present and get another decision. Use the **new** revision after every successful write, including a restriction update. This is not a retry key or approval proof. Omission preserves unconditional legacy behavior; checkout contracts are unchanged.
 
 **Shared result shapes**
 

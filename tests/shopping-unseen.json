@@ -1,0 +1,56 @@
+{
+ "about": "Second unseen set, written and frozen after the implementation passed the earlier sets, then scored once. Same format as shopping-cases.json.",
+ "add": [
+  ["recs", "gimme the third one", {"D0010": 1}],
+  ["recs", "chuck in the second one", {"D0001": 1}],
+  ["recs", "the third, two plates please", {"D0010": 2}],
+  ["recs", "Add #3", {"D0010": 1}],
+  ["recs", "I'll have the second", {"D0001": 1}],
+  ["recs", "we'll take the lemon rice", {"D0010": 1}],
+  ["recs", "could you please put 2 of the second one in my cart", {"D0001": 2}],
+  ["recs", "add idli sambar and lemon rice", {"D0005": 1, "D0010": 1}],
+  ["recs", "I want 3 of the first one", {"D0005": 3}],
+  ["recs", "the second one looks good, add it", {"D0001": 1}],
+  ["bag1", "two more please", {"D0001": 3}],
+  ["bag1", "add one more dosa", {"D0001": 2}],
+  ["bag1", "also add the third one", {"D0001": 1, "D0010": 1}],
+  ["recs", "add the fastest one", "either:D0010"]
+ ],
+ "change": [
+  ["bag2", "I don't need the dosa anymore, remove it", "refuse"],
+  ["bag2", "please delete the second item", {"D0001": 1}],
+  ["bag2", "reduce the idli to 1", {"D0001": 1, "D0005": 1}],
+  ["bag2", "make that 5", {"D0001": 1, "D0005": 5}],
+  ["bag1", "make it 2 plates", {"D0001": 2}],
+  ["bag2", "change the quantity of the first item to 3", {"D0001": 3, "D0005": 2}],
+  ["bag2", "remove the dosa from my order", {"D0005": 2}],
+  ["bag2", "empty the basket please", {}],
+  ["bag2", "delete everything", {}]
+ ],
+ "hinglish": [
+  ["recs", "mujhe teesra wala chahiye", {"D0010": 1}],
+  ["recs", "ek plate pehli wali", {"D0005": 1}],
+  ["recs", "dusra wala do plate de do", {"D0001": 2}],
+  ["recs", "pehla aur teesra add kar do bhai", {"D0005": 1, "D0010": 1}],
+  ["bag1", "ek aur chahiye", {"D0001": 2}],
+  ["bag1", "isko char kar do", {"D0001": 4}],
+  ["bag2", "idli nikal do", {"D0001": 1}],
+  ["bag2", "bag khali karo", {}],
+  ["bag2", "dusra item hata dena", {"D0001": 1}],
+  ["bag1", "yeh nahi chahiye", "refuse"]
+ ],
+ "never": [
+  ["recs", "which of these is the cheapest?", "refuse"],
+  ["recs", "I ordered the second one last week", "refuse"],
+  ["recs", "maybe the second one", "refuse"],
+  ["recs", "add the second one only if it is under 200", "refuse"],
+  ["recs", "add the second one but less spicy", "refuse"],
+  ["recs", "my friend wants the first one, I want the second", "refuse"],
+  ["recs", "first show me something else", "refuse"],
+  ["recs", "add three hundred of the first", "refuse"],
+  ["bag1", "remove the dosa and place the order", "ask"],
+  ["bag1", "do not remove the dosa", "refuse"],
+  ["recs", "add the second one to my wishlist", "refuse"],
+  ["recs", "not the first, the second", "refuse"]
+ ]
+}

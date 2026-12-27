@@ -62,7 +62,7 @@ export function clarify(reason: Question): Answer {
   return { kind: 'clarification', question: reason, message: questions[reason] };
 }
 export const progress = z.strictObject({
-  action: z.enum(['inspect_cart', 'search', 'check_menu', 'apply_limits', 'add', 'set', 'remove', 'swap']),
+  action: z.enum(['inspect_cart', 'search', 'check_menu', 'apply_limits', 'add', 'set', 'remove', 'swap', 'clear']),
   status: z.enum(['started', 'completed', 'failed']), count: z.int().nonnegative().optional(),
 });
 export const reply = z.strictObject({

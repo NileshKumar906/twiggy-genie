@@ -149,7 +149,7 @@ export function buildServer({ authInfo }: McpRequestContext, db: Db, secondsPerM
       schema.swap, schema.cart, 'replace', q => edit('swap', { from: q.from_dish_id, dishId: q.dish_id,
         restaurantId: q.restaurant_id, quantity: q.quantity }, q));
     tool('clear_cart', 'Only after explicit approval, abandon the whole cart and temporary limits. Saved profile restrictions remain.',
-      schema.clear, schema.cart, 'repeatable', () => edit('clear', {}));
+      schema.clear, schema.cart, 'repeatable', q => edit('clear', {}, q));
     tool('update_order_constraints', 'Persist hard restrictions BEFORE an edit, even on an empty cart. Default tighten only; revise=true with explicit user approval replaces named fields. reset lists fields to restore to profile. Allergens only accumulate.',
       schema.revision, schema.cart, 'write', q => {
         if (q.reset && !q.revise) throw new DomainError('INVALID_CONSTRAINT');

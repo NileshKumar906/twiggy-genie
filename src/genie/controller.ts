@@ -10,10 +10,11 @@ import { browse } from './shopping.ts';
 
 type Event = z.infer<typeof progress>;
 const actions: Record<Tool, Event['action']> = {
-  view_cart: 'inspect_cart', search_restaurants: 'search', get_menu: 'check_menu', swap_cart_item: 'swap',
+  view_cart: 'inspect_cart', search_restaurants: 'search', get_menu: 'check_menu', swap_cart_item: 'swap', clear_cart: 'clear',
   update_order_constraints: 'apply_limits', add_to_cart: 'add', update_cart_item: 'set', remove_from_cart: 'remove',
 };
-const writes = new Set<Tool>(['update_order_constraints', 'add_to_cart', 'update_cart_item', 'remove_from_cart', 'swap_cart_item']);
+const writes = new Set<Tool>(['update_order_constraints', 'add_to_cart', 'update_cart_item', 'remove_from_cart', 'swap_cart_item', 'clear_cart']);
+const showsCart = /^(?:(?:please )?(?:show|view|open|see|check)(?: me)? (?:my |the )?(?:cart|bag|basket)|what(?:'|’)?s in my (?:cart|bag|basket)|(?:mera |meri )?(?:cart|bag) dikhao?)[.!?]*$/i;
 const guidance: Record<string, string> = {
   PROFILE_REQUIRED: 'Save a delivery profile first.',
   ORDER_LIMIT: 'The edit would exceed the order cap. Try a smaller quantity or a cheaper dish.',
@@ -35,6 +36,7 @@ const guidance: Record<string, string> = {
 export async function execute(input: Turn, state: Conversation, provider: Provider,
   open: () => Promise<Commerce>, signal: AbortSignal, emit: (event: Event) => void) {
   const start = performance.now();
+  const shows = 'message' in input && showsCart.test(input.message.trim());
   const metrics: Metrics = { model: provider.model, calls: [], proposals: [], valid: 0,
     usage: { input: 0, output: 0, cached: 0 }, costUsd: null, elapsedMs: 0, outcome: 'error', recovered: false };
   let client: Commerce | undefined;
@@ -65,14 +67,17 @@ export async function execute(input: Turn, state: Conversation, provider: Provid
     } finally { metrics.calls.push({ name, ms: Math.round(performance.now() - t), ok }); }
   };
   let answer: Answer;
-  const edit = command(input, state);
+  let edit: ReturnType<typeof command>;
   const priorLimits = state.limits;
   try {
     cart = await call('view_cart', {});
-    if ('message' in input && /^show (?:my |the )?cart[.!?]?$/i.test(input.message))
+    edit = command(input, state, cart);
+    if (shows)
       answer = { kind: 'cart', message: cart.empty ? 'Your cart is empty.' : 'Current cart: ₹' + cart.total + '.' };
     else if (edit === 'ambiguous') answer = clarify('quantity');
-    else if (edit === 'intent') answer = clarify('intent');
+    // Never number a bag that has since changed: the reply would act on a different list.
+    else if (edit && 'ask' in edit) answer = edit.ask.question === 'selection' && state.cart && !isDeepStrictEqual(cart, state.cart)
+      ? clarify('cart') : edit.ask;
     else if (edit) answer = await applyEdit(call, state, cart, edit, c => { cart = c; });
     else if ('message' in input || 'browse' in input) {
       metrics.fallback = 'browse' in input;
@@ -122,6 +127,8 @@ export async function execute(input: Turn, state: Conversation, provider: Provid
       if (changedLimits) answer.message += ' The new cart limits were saved.';
     } else answer = { kind: 'error', error: { code, recoverable: true },
       message: (guidance[code] ?? 'I couldn’t complete this request. Please review the cart and try again.')
+        + (code !== 'UNCERTAIN' && typeof edit === 'object' && 'action' in edit && (edit.action === 'add' || edit.action === 'meal')
+          ? edit.action === 'meal' || ('also' in edit && edit.also) ? ' None of those dishes were added.' : ' Nothing was added.' : '')
         + (changedLimits ? ' The new cart limits were saved.' : '') };
   } finally { await client?.close().catch(() => {}); }
   // Retain one unambiguous previous suggestion only across adjacent equivalent searches.
@@ -129,10 +136,15 @@ export async function execute(input: Turn, state: Conversation, provider: Provid
     && isDeepStrictEqual(cart, state.cart) && isDeepStrictEqual(state.limits, priorLimits) && !state.replaceFrom)
     state.previous = state.options[0];
   else delete state.previous;
-  if (typeof edit !== 'object' || edit.action !== 'suggest' || !answer.options) delete state.replaceFrom;
+  if (typeof edit !== 'object' || !('action' in edit) || edit.action !== 'suggest' || !answer.options) delete state.replaceFrom;
   // Keep only the displayed, price-bound set after a confirmed add.
-  const selected = typeof edit === 'object' && (edit.action === 'add' || edit.action === 'meal') && answer.kind === 'cart';
-  if (!selected && !(answer.question === 'intent' && isDeepStrictEqual(cart, state.cart))) state.options = answer.options ?? [];
+  // The list on screen stays selectable after an edit, a refusal or a question about it. Prices and rules are
+  // checked again on every add. A new search, a changed cart or an unknown outcome drops it.
+  const replaced = typeof edit === 'object' && 'action' in edit && (edit.action === 'swap' || edit.action === 'suggest');
+  const settled = answer.kind === 'cart' || (['selection', 'quantity', 'intent', 'checkout'].includes(answer.question ?? '')
+    && (typeof edit === 'object' || isDeepStrictEqual(cart, state.cart)))
+    || (answer.kind === 'error' && cart !== null && answer.error?.code !== 'UNCERTAIN');
+  if (answer.options || replaced || !settled) state.options = answer.options ?? [];
   state.cart = cart;
   if (answer.retained) state.retained = answer.retained;
   if (answer.question) state.pending = answer.question;

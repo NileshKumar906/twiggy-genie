@@ -12,6 +12,7 @@ const contracts = {
   update_cart_item: [wire.set, wire.cart],
   remove_from_cart: [wire.remove, wire.cart],
   swap_cart_item: [wire.swap, wire.cart],
+  clear_cart: [wire.clear, wire.cart],
   update_order_constraints: [wire.revision, wire.cart],
 } as const;
 const checkoutContracts = {

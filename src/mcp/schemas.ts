@@ -52,7 +52,7 @@ export const add = z.strictObject({ ...line, quantity: quantity.default(1), ...l
 export const set = z.strictObject(line);
 export const swap = z.strictObject({ ...line, from_dish_id: dishId });
 export const remove = z.strictObject({ dish_id: dishId, expected_revision });
-export const clear = z.strictObject({ confirm_clear: z.literal(true) });
+export const clear = z.strictObject({ confirm_clear: z.literal(true), expected_revision });
 export const place = z.strictObject({ confirmation_id: z.uuid(),
   acknowledgement: z.uuid().optional().describe('Only after explicit second approval: challenge from RECONFIRMATION_REQUIRED.') });
 export const orderId = z.strictObject({ order_id: z.uuid() });
