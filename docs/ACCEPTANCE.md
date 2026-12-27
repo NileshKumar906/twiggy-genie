@@ -4,7 +4,7 @@
 
 **Deployed: the web app, MCP server and AI chat are live** on revision `23559455bc98c0a6e51204a6f5fa5f7694e5b216`, at [web-production-e4e22d9d.up.railway.app](https://web-production-e4e22d9d.up.railway.app). This is not a guarantee of availability or of model accuracy.
 
-**Pending: the budget correction has not been confirmed with the live model.** No AI request has been sent to this release. Its evidence so far is automated tests and local browser tests with a scripted model.
+**Confirmed: the budget correction works with the live model on this release.** The two-message conversation that failed on the previous release was repeated once, with the results [below](#live-ai-check-of-the-budget-correction). This is one conversation. **The 40 official samples have not been rerun with the live model**, so 24 of 40 remains the last full result.
 
 ### Checked after deployment
 
@@ -22,6 +22,21 @@
 
 These checks placed no orders and used no AI. The AI quota history was not read directly: the web app's database role cannot delete those records, and the quota code did not change. The previous release is available for rollback without a database change; a rollback has not been exercised on production.
 
+### Live AI check of the budget correction
+
+An AI-driven browser test used the evaluator account (vegetarian; dairy, shellfish and tree nuts excluded) and sent two AI messages, with no retries. The server log agrees on the two AI requests, the accepted and refused bag edits, and the emptied bag.
+
+| Step | Result |
+|---|---|
+| "Recommend a good vegetarian dinner under ₹350." | 3 catalogue dishes within ₹350. Shown after 3.3 seconds |
+| "Actually, make it under ₹420 and keep it mild." | The limit changed to ₹420, and the mild spice limit (2 of 5) was applied and shown. Shown after 1.5 seconds |
+| Saved restrictions | Vegetarian and all three allergen exclusions stayed in force |
+| Remaining budget | Correct: ₹328 left beside each ₹92 dish |
+| Bag limit | Four items (₹368) accepted; five (₹460) refused |
+| Mobile controls | All nine measured touch targets are at least 44 × 44 px |
+
+The bag was emptied afterwards and no order was placed. Times were measured in the browser.
+
 ### What changed
 
 - **Budget amendments.** Testing on the live site showed that after "under ₹350", the message "Actually, make it under ₹420 and keep it mild" kept ₹350. The parser treated the new amount as an extra ceiling, so the tighter limit won. It now recognizes explicit English and Hinglish changes to a named limit, keeps every other restriction, and checks that the bag has not changed in the meantime. A saved profile budget is still a warning, not an order cap.
@@ -35,10 +50,11 @@ These checks placed no orders and used no AI. The AI quota history was not read 
 | Item | Status |
 |---|---|
 | Availability through 31 January 2027 | **Not confirmed.** The hosting trial ends before that date |
-| Budget correction with the live model | **Not yet run on production.** Repeat the two messages in the browser test below on the current release |
 | Official samples with the live model | 24 of 40 before the later fixes; not run again since. [Results](PHASE6.md) |
+| Ordering on the current release | Approval, tracking and cancellation were checked on the previous release and in automated tests, not repeated live |
 | Access from a second network | MCP ordering and AI chat not yet checked |
 | Monitoring and load | No external monitoring; no load test of the hosted service |
+| Appearance | Dropdown arrows in the preferences and browse forms are slightly misaligned |
 
 ## Full acceptance · revision `575ac72` · 27 December 2026
 
