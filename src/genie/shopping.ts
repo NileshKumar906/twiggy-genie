@@ -263,7 +263,7 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
     const limits = combine(state.limits, wire.constraints.strip().parse(query));
     if (!limits) return clarify('change');
     const allow = alternatives && !/\b(?:no (?:substitut\w*|alternatives?)|exact only)\b/i.test(message);
-    let dinner = false;
+    const mealTime = /\b(?:dinner|lunch|raat|dopahar)\b/i.test(message);
     const earlier = state.lastQuery;
     const find = async (substitute?: string): Promise<Search> => {
       const filters: Conversation['lastQuery'] & object = { ...query, ...limits, include_closed: true, limit: 5 };
@@ -272,11 +272,14 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
         filters.limit = 20;
         delete filters.exact_dish;
       }
-      dinner = !!query.meal && query.meal.every(slot => !slot.dish_name) && /\b(?:dinner|lunch)\b/i.test(message) && !query.sort;
-      if (dinner) filters.sort = 'rating';
+      // Derive this from the user, never the model. Keep it out of conversation filters.
+      const discovery = !substitute && !query.restaurant_id && !query.restaurant_name && !query.restaurant_contains
+        && (!query.sort || query.sort === 'recommended');
+      const context = mealTime ? 'meal' : 'variety';
+      const request: z.input<typeof wire.searchQuery> = discovery ? { ...filters, recommendation_context: context } : filters;
       const prefer = cart.restaurant && !query.restaurant_id && !query.restaurant_name && !query.restaurant_contains;
-      const nearby = prefer ? await call('search_restaurants', { ...filters, restaurant_id: cart.restaurant!.restaurant_id }) : undefined;
-      const found = nearby && some(nearby) ? nearby : await call('search_restaurants', filters);
+      const nearby = prefer ? await call('search_restaurants', { ...request, restaurant_id: cart.restaurant!.restaurant_id }) : undefined;
+      const found = nearby && some(nearby) ? nearby : await call('search_restaurants', request);
       if (substitute) return found;
       state.limits = limits;
       state.lastQuery = filters;
@@ -350,17 +353,6 @@ export async function browse(provider: Provider, call: Commerce['call'], state: 
       if (!isDeepStrictEqual(meal, query.meal)) source = await call('search_restaurants', { ...state.lastQuery!, limit: 5, meal });
     }
     const substituted = !!result.meal_status && source !== result;
-    if (dinner && source.combinations) {
-      const seen = new Set<string>();
-      const mains = /\b(?:rice|biryani|roti|naan|thali|curry|dal|dosa|noodles|paratha|kulcha)\b/i;
-      const ranked = [...source.combinations].sort((a,b) =>
-        Number(b.items.some(i => mains.test(i.name ?? ''))) - Number(a.items.some(i => mains.test(i.name ?? ''))));
-      source = { ...source, combinations: ranked.filter(m => {
-        const key = m.items.map(i => i.name?.replace(/\s*\(.+\)$/, '')).sort().join('|');
-        if (seen.has(key)) return false;
-        seen.add(key); return true;
-      }) };
-    }
     choices = await optionsFor(call, source, allow, substituted || !!guessed);
     // Never present the result of dropping a possible request as a direct match.
     if (guessed || kin) choices = choices.map(o => o.type === 'dish'

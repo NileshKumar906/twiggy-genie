@@ -1,3 +1,4 @@
+import { recommend } from './recommend.ts';
 import { meal, selectMeals } from './meals.ts';
 import { baseName, dishMatcher, words } from './terms.ts';
 import { eq, sql } from 'drizzle-orm';
@@ -30,6 +31,7 @@ const filters = z.strictObject({
   meal: meal.optional(), restaurantId: restaurantId.optional(), restaurantName: term.optional(), dishName: term.optional(),
   restaurantContains: term.optional(), includeClosed: z.boolean().default(false), exactDish: z.boolean().default(false),
   cuisine: term.optional(), minRating: z.number().min(0).max(5).optional(),
+  recommendationContext: z.enum(['meal', 'variety']).optional(),
   constraints: restrictions.default({}), limit: z.int().min(1).max(100).default(20),
   sort: z.enum(['recommended', 'rating', 'price', 'eta']).default('recommended'),
 });
@@ -39,15 +41,20 @@ export type Hit = { restaurant: ReturnType<typeof projectRestaurant>; dish: Retu
 type Candidate = Hit & { relevance: number };
 
 function ranked<T extends Candidate>(hits: T[], query: z.infer<typeof filters>) {
-  const recommend = query.sort === 'recommended';
+  const byRecommendation = query.sort === 'recommended';
   const quality = (h: Candidate) => h.restaurant.rating + h.dish.rating
     - h.dish.etaMinutes / 100 - h.dish.price / 2000;
   hits.sort((a, b) => (query.sort === 'price' ? a.dish.price - b.dish.price
     : query.sort === 'eta' ? a.dish.etaMinutes - b.dish.etaMinutes
-    : recommend ? a.relevance - b.relevance || quality(b) - quality(a) : 0)
+    : byRecommendation ? a.relevance - b.relevance || quality(b) - quality(a) : 0)
     || b.restaurant.rating - a.restaurant.rating || b.dish.rating - a.dish.rating
     || a.dish.id.localeCompare(b.dish.id, 'en'));
-  if (!recommend || query.restaurantId || query.restaurantName) return hits;
+  if (!byRecommendation) return hits;
+  if (query.recommendationContext) {
+    return recommend(hits, h => ({ venue: h.restaurant.id, names: [h.dish.name], relevance: h.relevance }),
+      query.dishName ? 'variety' : query.recommendationContext);
+  }
+  if (query.restaurantId || query.restaurantName) return hits;
   // Never demote a literal query match below a weaker one. Backfill rather than discarding results.
   const seen = new Set<string>();
   const counts = new Map<string, number>();
@@ -116,7 +123,8 @@ export async function search(db: Db, userId: string, input: unknown) {
         options.push({ ...hit, differs: restaurantMismatch ? 'restaurant' : cuisineMismatch ? 'cuisine' : 'dish' });
       }
     }
-    const selection = query.meal ? selectMeals(direct, query.meal, rules.orderLimit, query.sort, query.limit) : undefined;
+    const selection = query.meal ? selectMeals(direct, query.meal, rules.orderLimit, query.sort, query.limit,
+      query.recommendationContext === 'meal') : undefined;
     const matches = query.meal ? [] : ranked(direct, query);
     const page = matches.slice(0, query.limit);
     const best = new Map<string, Hit>();

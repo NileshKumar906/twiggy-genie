@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { recommend } from './recommend.ts';
 import { amount } from './context.ts';
 import { positiveInteger } from './policy.ts';
 import type { Hit } from './search.ts';
@@ -25,6 +26,7 @@ export function selectMeals(
   cap: number | undefined,
   sort: 'recommended' | 'price' | 'eta' | 'rating',
   limit: number,
+  mealContext = false,
 ) {
   const menus = new Map<string, Hit[]>();
   for (const hit of eligible) {
@@ -70,16 +72,21 @@ export function selectMeals(
           });
       }
   }
+  // Keep Genie's implicit dinner rating tie-breaker, but consider all valid pairs before paging.
+  const contextual = mealContext && sort === 'recommended' && slots.every(slot => !slot.dish_name);
   const ranked = [...options.entries()].sort(
     ([ka, a], [kb, b]) =>
-      (sort === 'eta' ? a.eta_minutes - b.eta_minutes : sort === 'rating' ? b.rating - a.rating : 0) ||
+      (sort === 'eta' ? a.eta_minutes - b.eta_minutes : sort === 'rating' || contextual ? b.rating - a.rating : 0) ||
       a.total - b.total ||
       a.eta_minutes - b.eta_minutes ||
       b.rating - a.rating ||
       ka.localeCompare(kb, 'en'),
   );
+  const ordered = contextual ? recommend(ranked, ([, option]) => ({
+    venue: option.restaurant_id, names: option.items.map(i => i.name),
+  }), 'combination') : ranked;
   return {
-    combinations: ranked.slice(0, Math.min(5, limit)).map(([, o]) => o),
+    combinations: ordered.slice(0, Math.min(5, limit)).map(([, o]) => o),
     mealStatus: ranked.length ? 'FOUND' : overBudget ? 'TOTAL_LIMIT' : 'NO_ELIGIBLE_COMBINATION',
   };
 }

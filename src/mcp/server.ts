@@ -87,11 +87,11 @@ export function buildServer({ authInfo }: McpRequestContext, db: Db, secondsPerM
     }
 
     tool('search_restaurants', 'Find eligible dishes in your saved city (INR). For up to two distinct dishes or multiples use meal slots and max_total. Search only intersects restrictions. Ask before alternatives; persist limits with update_order_constraints before adding.',
-      schema.query, schema.results, 'read', async q => {
+      schema.searchQuery, schema.results, 'read', async q => {
         const r = await search(db, user, { meal: q.meal, restaurantId: q.restaurant_id, restaurantName: q.restaurant_name,
           restaurantContains: q.restaurant_contains, dishName: q.dish_name, exactDish: q.exact_dish,
           cuisine: q.cuisine, minRating: q.min_rating, includeClosed: q.include_closed, limit: q.limit,
-          sort: q.sort, constraints: schema.toLimits(q) });
+          sort: q.sort, recommendationContext: q.recommendation_context, constraints: schema.toLimits(q) });
         const matches = r.matches.map(m => ({ restaurant_id: m.restaurant.id, ...dish(m.dish) }));
         return { combinations: r.combinations, meal_status: r.mealStatus, matches, total_matches: r.totalMatches, restaurants: r.restaurants.map(shop => ({
             ...restaurant(shop), supporting_dish_id: matches.find(hit => hit.restaurant_id === shop.id)!.dish_id,

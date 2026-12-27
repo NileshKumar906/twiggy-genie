@@ -6,7 +6,7 @@ import * as wire from '../mcp/schemas.ts';
 // This is the entire dispatch surface, even if a later server advertises more tools.
 const contracts = {
   view_cart: [wire.empty, wire.cart],
-  search_restaurants: [wire.query, wire.results],
+  search_restaurants: [wire.searchQuery, wire.results],
   get_menu: [wire.menuInput, wire.menu],
   add_to_cart: [wire.add, wire.cart],
   update_cart_item: [wire.set, wire.cart],
