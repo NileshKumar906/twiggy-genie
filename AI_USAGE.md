@@ -1,5 +1,21 @@
 # AI-assisted work
 
+**In the product:** GPT-OSS 120B on Groq's free plan interprets chat messages. It does not price, rank, approve or place anything.
+
+**In development:** one person built this project with two AI coding tools, OpenAI Codex and Claude Code. They wrote most of the code, tests and documentation. The operator set the requirements, chose between options, approved each production step and entered every credential.
+
+The sections below were written at the end of each phase, so statements such as "not deployed" describe that point in time.
+
+## Release · 27 December 2026
+
+- **Codex** prepared the release build, CI fixes and encrypted database backup.
+- **Claude Code** verified the restore, wrote and rehearsed the migration, deployment and AI-activation scripts, ran them after the operator approved each stage, ran the [production acceptance checks](docs/ACCEPTANCE.md) and rewrote the README and guides.
+
+## Phase 6 · live evaluation and fixes
+
+- **Codex** built the live evaluation harness. The operator ran it with their own key.
+- **Claude Code** reviewed the project independently, traced the live failures to their causes, and implemented the search grounding, argument repair, clarification and scoring changes. [Results, including failures](docs/PHASE6.md).
+
 ## Phase 5.1
 
 Codex checked the supplied reviewer claims against the local catalogue, implemented and exercised bounded interpretation, meal transactions, UI and evaluation refinements. [Results and limitations](docs/PHASE5-1.md). Scripted decisions and simulated human checkout events, no external inference.
@@ -30,13 +46,13 @@ Claude Code independently audited Phase 1, added ownership and checkout constrai
 
 Codex designed and implemented the REST/domain services, database migration, simulation, bounded cleanup, proxy hardening, tests and documentation. Tests use throwaway PostgreSQL databases, not a production instance. The first REST run caught a mistaken assumption about raw timestamp decoding; database time now uses explicit epoch milliseconds. A test expecting all 25 dishes at R001 to exceed spice zero was corrected to the observed 24. Tests changed only isolated database copies to exercise exact price thresholds, time boundaries and rollback, never the official files. The official ZIP matched the original pins. The review inventory compares against a local pre-correction archive, not invented Git history.
 
-No competition score, end-to-end human consent, production deployment, new Inspector UI verification, LLM integration, eight-tool adapter, push, commit or independent human sign-off is claimed. See [verification](README.md) for measured results and scope.
+No competition score, end-to-end human consent, production deployment, new Inspector UI verification, LLM integration, eight-tool adapter, push, commit or independent human sign-off is claimed. See [verification](docs/DEVELOPMENT.md#earlier-evidence-and-dependencies) for measured results and scope.
 
 ## Phase 3
 
 The user reported committing and pushing the reviewed Phase 2 checkpoint. Codex verified clean main, HEAD and local origin/main at 97c5604, and reran the 90-test baseline before editing. Codex inspected the installed SDK declarations and official MCP documentation, implemented the typed adapter and five focused edits, and extended shared services for dish-only selection, exact dish searches, cumulative limit validation and receipt lines. No new runtime dependency, migration or alternate checkout was introduced.
 
-Codex wrote a deterministic public-client harness, isolated database checks, adversarial tests, a local forwarding simulation and the Inspector runner. Initial integration corrections included handling Inspector’s JSON result envelope, distinguishing unknown tool protocol errors from malformed argument tool errors, and resolving Inspector Web nullable-string portability warnings. The web UI required a fixed local port, not CLIENT_PORT=0. Final SDK and Inspector CLI tests used real authenticated simulated orders in both protocol eras. The separately installed Inspector used Node 22.24.0. The [README](README.md) records scope and results.
+Codex wrote a deterministic public-client harness, isolated database checks, adversarial tests, a local forwarding simulation and the Inspector runner. Initial integration corrections included handling Inspector’s JSON result envelope, distinguishing unknown tool protocol errors from malformed argument tool errors, and resolving Inspector Web nullable-string portability warnings. The web UI required a fixed local port, not CLIENT_PORT=0. Final SDK and Inspector CLI tests used real authenticated simulated orders in both protocol eras. The separately installed Inspector used Node 22.24.0. The [development guide](docs/DEVELOPMENT.md#earlier-evidence-and-dependencies) records scope and results.
 
 The tests cover known and synthetic injected descriptions, not every prompt injection. Programmed test approval is not evidence of human consent. No agent inference, official intent evaluation, hidden evaluator result, hosted client compatibility, external deployment or new Git commit/push is claimed.
 

@@ -1,6 +1,6 @@
 # Genie · Phase 4D walkthrough
 
-**Local implementation; not enabled on Railway.** The production acceptance record remains [Phase 3.1](ACCEPTANCE.md). Start with the [API example](../README.md#try-genie-locally). The goal is to let a model interpret requests and compare choices without giving it the ability to spend, invent facts or silently edit a cart.
+**Live since 27 December 2026** for accounts the operator allows. [Production acceptance](ACCEPTANCE.md). Start with the [API example](API.md#genie-chat-api). The goal is to let a model interpret requests and compare choices without giving it the ability to spend, invent facts or silently edit a cart.
 
 ## 1. Trace the authority boundary
 

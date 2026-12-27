@@ -1,8 +1,10 @@
-# Railway release runbook · Phase 3.1 simulation
+# Railway release runbook
 
-This describes the **deployed backend**. The local Phase 5 code is not a Railway release. Leave Genie disabled; before any future enablement verify service-to-public-origin HTTPS re-entry without synthetic headers, project spending/abuse controls, privacy and token retention, and single-replica turn semantics. See the [agent boundary](PHASE4.md).
+**Status, 27 December 2026:** the web app, migrations 0004 and 0005 and AI chat for allowed accounts are live. [Production acceptance](ACCEPTANCE.md). The instructions below were written for the earlier backend release. Where they say the frontend, migrations or AI are future work, that work is done; the safety steps still apply to any later release.
 
-**Future frontend acceptance only, not performed.** The same multi-stage image builds web/ with dev dependencies and copies dist/web into the runtime. No separate site, origin, port, runtime npm install or new Phase 5 migration. Retain the existing migration and data gates below. Before release build the image, validate root CSP, same-origin cookies, static JS/CSS/font responses, API 404s, probes, evaluator tokens, MCP, progressive flush/disconnect and checkout recovery through the real edge. Test manual ordering with inference off. See [browser procedure and restricted evaluator access](FRONTEND.md). Do not enable live assistance as part of shipping assets.
+Before enabling Genie in any new environment, verify service-to-public-origin HTTPS re-entry without synthetic headers, project spending/abuse controls, privacy and token retention, and single-replica turn semantics. See the [agent boundary](PHASE4.md).
+
+**Frontend release (done 27 December).** The same multi-stage image builds web/ with dev dependencies and copies dist/web into the runtime. No separate site, origin, port, runtime npm install or new Phase 5 migration. Retain the existing migration and data gates below. Before release build the image, validate root CSP, same-origin cookies, static JS/CSS/font responses, API 404s, probes, evaluator tokens, MCP, progressive flush/disconnect and checkout recovery through the real edge. Test manual ordering with inference off. See [browser procedure and restricted evaluator access](FRONTEND.md). Do not enable live assistance as part of shipping assets.
 
 **Deployed.** See [December 25 acceptance](ACCEPTANCE.md) for the production identifiers, evidence and unresolved release checks. This runbook distinguishes actual settings from instructions for an authorized future deployment. No billing change is authorized.
 
@@ -25,7 +27,7 @@ Railway production, EU West. Web and maintenance have GitHub automatic deploymen
 | Postgres | Online, private networking, persistent volume. See [database evidence](ACCEPTANCE.md#what-passed). |
 | maintenance | Private scheduled job, no public endpoint, restricted cleanup credentials. Start `node dist/db/cli.js cleanup`, cron `*/5 * * * *` UTC, restart **Never**. |
 
-Web uses `RAILWAY_EDGE_MODE=isolated`, `RAILWAY_TRUSTED_ENVIRONMENT_ID` set literally to the [production environment ID](ACCEPTANCE.md), and no `TRUSTED_PROXY`. **Always**, specified in the reference web TOML, was unavailable on the trial plan. This is a provider limitation, not a server defect. Neither a clean exit nor exhausted retries should be assumed to recover automatically.
+Web uses `RAILWAY_EDGE_MODE=isolated`, `RAILWAY_TRUSTED_ENVIRONMENT_ID` set literally to the production environment ID (kept in the operator's private release notes), and no `TRUSTED_PROXY`. **Always**, specified in the reference web TOML, was unavailable on the trial plan. This is a provider limitation, not a server defect. Neither a clean exit nor exhausted retries should be assumed to recover automatically.
 
 ## Topology and release commands
 

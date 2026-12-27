@@ -1,8 +1,43 @@
-# Phase 3.1 production acceptance · 25 December 2026
+# Production acceptance
+
+## Current release · 27 December 2026
+
+**Accepted: the complete web app, MCP server and AI chat are live** on revision `575ac721717a1314a9c68136a452b54560d01985`, at [web-production-e4e22d9d.up.railway.app](https://web-production-e4e22d9d.up.railway.app). This is not a guarantee of availability or of model accuracy.
+
+| Area | Checked on the live service | Result |
+|---|---|---|
+| Database upgrade | Existing data compared before and after, schema, permissions, restricted roles | Migrations 0004 and 0005 applied once; existing data unchanged; owner login locked |
+| Web app | A scripted Chrome session: sign-up, preferences, browsing, bag edits, approval, tracking, cancellation, sign-out and sign-in | 10 of 10 checks passed |
+| Restrictions | Diet and peanut conflicts, a ₹150 cap, an impossible cap | Refused or limited correctly |
+| Approval | Declined, invented and replayed approvals; an order above ₹2,000 | No extra orders; second approval required |
+| MCP | Both protocol versions: token, discovery, ordering, replay, isolation, streaming, cancellation | Passed |
+| AI chat | One live request from the evaluator account | 3 recommendations; each matched the live menu, the ₹300 limit, diet, spice and allergy settings; 1,327 tokens recorded |
+| AI access | An account outside the allowed list | No AI, no quota used, browsing worked |
+| Secrets | Public files and web logs searched for the AI key | Not found; the key is sealed in Railway |
+
+All four simulated orders from these checks were cancelled. AI capacity is capped at 100 requests and 200,000 tokens in any 24 hours, and there is no paid fallback.
+
+**Backup and recovery.** An encrypted backup was taken before the upgrade and restored on an isolated local database. Tables, catalogue, migration history, ownership and permissions matched. There is no automatic backup schedule and no copy off the operator's computer.
+
+### Still open
+
+| Item | Status |
+|---|---|
+| Availability through 31 January 2027 | **Not confirmed.** The hosting trial ends before that date |
+| Live conversation on production | One request tested. Follow-up turns and ordering from an AI suggestion have been tested only locally |
+| Official samples with the live model | 24 of 40 before the last fixes; not run again since. [Results](PHASE6.md) |
+| Access from a second network | MCP ordering and AI chat not yet checked |
+| Monitoring and load | No external monitoring; no load test of the hosted service |
+
+---
+
+## Earlier record · Phase 3.1 backend · 25 December 2026
+
+Kept as written on that date. It describes the previous release, so statements about what is next or not yet verified may be out of date.
 
 **Accepted for simulated backend integration.** The deployed commerce path worked through public HTTPS, including a real web restart. Phase 4 can start against this contract. This is not final release sign-off, proof of continuous availability, or acceptance of a model or human approval flow.
 
-- Reviewed backend: `fec288f4a53972c9c9a529d55de9b7ba6d580143`. Railway production environment: `749aed7f-d6a4-4fe6-8760-e5f26b15d0de`. Latest web deployment reported: `7921799d-8cad-4ebc-89fe-1a100ec557c8`.
+- Reviewed backend: `fec288f4a53972c9c9a529d55de9b7ba6d580143`. Railway environment and deployment identifiers are kept in the operator's private release notes.
 - [Public origin](https://web-production-e4e22d9d.up.railway.app) · [Streamable HTTP endpoint](https://web-production-e4e22d9d.up.railway.app/mcp) · [Effective dashboard settings](RAILWAY.md#production-settings).
 - Evidence: operator-supplied Railway status and log observations, PostgreSQL queries, network probes and December 25 harness output, checked against the linked source. Not a fresh live run or independent build attestation. Exact UTC run times and a deployment-to-commit trace were not supplied.
 - Earlier results for the reviewed backend: 143 automated tests, hosted [Linux verification](../.github/workflows/linux.yml) and [production image checks](../scripts/container-smoke.sh) passed. Both reported installation-time npm audits found zero vulnerabilities. These are historical results, not current audit or uptime claims. [Local measurements](CHECKPOINT.md) are separate.
@@ -36,6 +71,8 @@ npm.cmd run verify:public -- https://web-production-e4e22d9d.up.railway.app --si
 | [Inspector CLI](../scripts/inspector-client.ts) | After restart, both eras passed strict discovery with no diagnostics and all eight calls above using fresh evaluation identities. The five extra edits were discovered, not executed by this production harness. No hosted Inspector Web result. |
 
 ## Release checks still open
+
+As of 25 December. See [the current list](#still-open) for what remains.
 
 No demonstrated critical backend defect blocks Phase 4. **High** items gate the indicated release decision; **medium** items need operational evidence, not a runtime rewrite. A missing result is not a failed test.
 

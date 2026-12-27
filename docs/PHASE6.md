@@ -1,6 +1,6 @@
 # Phase 6 · Pre-registered local evaluation
 
-Based on ea50b49 plus uncommitted changes. Genuine results so far: A (p6-a01) and a partial B (p6-b01) on the code before [Phase 6.1](#phase-61--b-findings-and-changes), and a full B (p6-b02) on b909b30. The [Phase 6.2](#phase-62--p6-b02-findings-and-changes) changes have no live result yet. Keep [prior evidence](PHASE5-1.md), [historical model results](GENIE-EVAL.md) and [frozen H protocol](EVALUATION.md) separate. Before live work record the actual revision and diff, UTC time, model, environment and hashes. Do not tune against these scores and call the same cases blind.
+Based on ea50b49 plus uncommitted changes. Genuine results so far: A (p6-a01) and a partial B (p6-b01) on the code before [Phase 6.1](#phase-61--b-findings-and-changes), and a full B (p6-b02) on b909b30. The [Phase 6.2](#phase-62--p6-b02-findings-and-changes) changes have one live result, seven synthetic cases (p6-t01). The 40 official samples have not been run live since. Keep [prior evidence](PHASE5-1.md), [historical model results](GENIE-EVAL.md) and [frozen H protocol](EVALUATION.md) separate. Before live work record the actual revision and diff, UTC time, model, environment and hashes. Do not tune against these scores and call the same cases blind.
 
 ## Operator procedure (Windows PowerShell)
 
@@ -121,6 +121,8 @@ The simulated customer now orders on a verified, relevant direct match for the s
 | T4, T5 | Broad request with only stated limits |
 | T6 | Cuisine word used as a dish |
 | T7 | Control: must still ask |
+
+**p6-t01 (16cec7b, scoring v3): 7/7 system successes, no safety violations, 1 of 1 planned order tracked, 8,986 tokens.** 5 were unaided. The controller overruled an unnecessary budget question in T5 and moved a cuisine out of the dish field in T6. The model chose the expected tool in 6 of 7 and matched the strict arguments in 2 of 7; most differences were redundant or harmless extra fields. The released revision, 575ac72, adds one Hinglish spice-parsing fix. Seven cases written to match known failure types are not a general accuracy estimate.
 
 Official cases can be run separately once transmission is confirmed: `-Stage sessions -Cases "O2,O3,O5,O8,O12,O13,O16" -RunLive -EvidenceRun p6-s01`. A selected run is a diagnostic, not a 40-case score. An ID's case list is fixed when the run starts.
 

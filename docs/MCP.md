@@ -72,7 +72,7 @@ Five additional tools, each returning Cart:
 - Example: `{"revise":true,"max_total":900,"reset":["diet","max_price"]}`. Only after explicit permission, replace named fields and reset listed ones to the profile floor. Do not both set and reset a field. Allergens never reset this way. Clearing with approval or successful purchase ends the cart context. Removing the last line, replacement and another client do not. Persist restrictions before a risky mutation: inline constraints roll back with a failed edit.
 - Cashew/almond exclude tree nuts; prawn/shrimp/crab exclude shellfish. Wheat maps to the catalogue gluten category; lactose and milk-protein terms conservatively exclude dairy. These are label approximations, **not medical equivalences**, coverage of every wheat protein or cross-contact guarantees. Fish and sesame are unsupported and block checkout.
 
-## Genie web consumer (4C local)
+## Genie web consumer
 
 The same 13 tools and evaluation bearer contract remain available. The [client](../src/genie/mcp.ts) now has disjoint runtime allowlists: shopping discovers eight search/cart operations, and only the separate human order route can dispatch preview_order, place_order, track_order and cancel_order. Both negotiate the actual SDK protocol and compare input/output schemas. No provider receives a bearer, remote MCP URL, order function or confirmation proof. External clients still manage their own consent and proof handling as described below.
 

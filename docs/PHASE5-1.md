@@ -1,6 +1,6 @@
 # Phase 5.1 · Evidence and operator guide
 
-Local, based on 385c29d plus the uncommitted Phase 5 client. No deployment, external inference or provider-ledger operation. [Frontend](FRONTEND.md) · [MCP](MCP.md) · [model protocol](GENIE-EVAL.md) · [rollout](RAILWAY.md).
+**Historical record from Phase 5.1; [current release](ACCEPTANCE.md).** Local, based on 385c29d plus the uncommitted Phase 5 client. No deployment, external inference or provider-ledger operation. [Frontend](FRONTEND.md) · [MCP](MCP.md) · [model protocol](GENIE-EVAL.md) · [rollout](RAILWAY.md).
 
 ## Coverage matrix
 
@@ -15,7 +15,7 @@ The complete competition brief was not found. The dataset README specifies M6 (a
 | Ambiguity and model interpretation | Search-only proposals plus deterministic safeguards | Partial. 6/6 scripted required clarifications; last genuine development measurement 3/5 semantic, 4/5 system before refinements. |
 | Human approval, high value, recovery | Dedicated session endpoint, exact proof mapping, status lookup | Verified locally, including six ₹343 lines by quantity, no order after approval one. No paid or real deliveries. |
 | Product, streaming, manual fallback | Same-origin UI, typed progress and explicit catalogue controls | Verified locally in Chrome, not physical devices or production edge. |
-| Hosting and evaluator access | Existing image, operator-approved ordinary UUID | Implemented but unverified for this release. Hosted service remains older. |
+| Hosting and evaluator access | Existing image, operator-approved ordinary UUID | Live since 27 December 2026. [Acceptance](ACCEPTANCE.md). |
 | Bonus scoring, competition-specific deadlines, required submission format and solo rules | No new claims or speculative features | Unclear without complete official rules. |
 
 ## Reproduce on disposable PostgreSQL
