@@ -8,7 +8,7 @@ An English and Hinglish food-ordering agent with a live web experience, an authe
 
 [**Try the live app**](https://web-production-e4e22d9d.up.railway.app) · [**Evaluator guide**](docs/EVALUATOR.md) · [**Five-minute demo**](docs/DEMO.md) · [**Architecture**](ARCHITECTURE.md)
 
-[![Linux CI](https://github.com/NileshKumar906/twiggy-genie/actions/workflows/linux.yml/badge.svg)](https://github.com/NileshKumar906/twiggy-genie/actions/workflows/linux.yml) ![Regression tests](https://img.shields.io/badge/regression_tests-284%2F284-238636) ![MCP tools](https://img.shields.io/badge/MCP-13_tools-2563eb) ![Inference spend](https://img.shields.io/badge/paid_inference-%E2%82%B90-238636)
+[![Linux CI](https://github.com/NileshKumar906/twiggy-genie/actions/workflows/linux.yml/badge.svg)](https://github.com/NileshKumar906/twiggy-genie/actions/workflows/linux.yml) ![Regression tests](https://img.shields.io/badge/regression_tests-325%2F325-238636) ![MCP tools](https://img.shields.io/badge/MCP-13_tools-2563eb) ![Inference spend](https://img.shields.io/badge/paid_inference-%E2%82%B90-238636)
 
 India AI Open · Round 2 · AI Engineer (Build) · Solo, AI-assisted project
 
@@ -52,6 +52,7 @@ Twiggy Genie enforces these rules in code, across 120 restaurants and 3,000 dish
 | Capability | Engineering approach |
 | :--- | :--- |
 | Contextual discovery | English and Hinglish requests, follow-up preferences, grounded alternatives and clarification when necessary. |
+| Natural bag edits | "I want the second one", "dusra wala bhi add karo" and "add two of the first and one of the second" are read by code, without an AI request. A message with a word the parser does not know changes nothing. |
 | Reliable shopping | Catalogue-derived prices, dietary labels, availability and estimated delivery times; deterministic ranking and cart edits. |
 | Constraint enforcement | Diet, allergy exclusions and stated price caps are checked again when the cart changes, at review and at placement. A saved budget alert is a warning, not a cap. |
 | Safe authorization | The model cannot write to the cart or authorize an order. Approval happens on a separate review screen; orders above ₹2,000 need a second one. |
@@ -127,10 +128,13 @@ External clients must show the preview and get the user's consent before calling
 
 | Verification | Result | Interpretation |
 | :--- | :--- | :--- |
-| Automated regression suite | **284/284** · 37 files | Commerce rules, concurrency, MCP, approval and language handling, on real PostgreSQL. |
+| Automated regression suite | **325/325** · 39 files | Commerce rules, concurrency, MCP, approval, ranking and language handling, on real PostgreSQL. |
 | Official cases, scripted model | **40/40** | Tests the controller with supplied model decisions. Not model accuracy. |
 | Official cases, live model | **24/40** | Before the fixes described below. 35 AI requests, 10 of 17 planned orders tracked, no recorded safety violations. |
-| Targeted synthetic cases, live model | **7/7** | After those fixes, before the current release. Five unaided, two corrected by the controller. Too small to show general accuracy. |
+| Targeted synthetic cases, live model | **7/7** | After those fixes, before revision `2355945`. Five unaided, two corrected by the controller. Too small to show general accuracy. |
+| Unseen shopping phrases, first run | **38/45** | Bag-edit wording set aside before scoring, run once. The previous release scored 15/45. Tests the parser, not the model. |
+| All shopping phrases, after refinement | **212/214** | Development result: the vocabulary was widened after the first run. The previous release scored 117/214. |
+| Frozen lunch and dinner searches | **69/69** | First suggestion is a main dish, up from 49/69. Six cities, scripted search arguments, part of a 114-case set. |
 | Production acceptance | **Passed** | Full web and MCP ordering on the previous release; access, tools, catalogue and a live AI conversation on the current one. |
 
 ### A real production failure, reproduced and fixed
@@ -148,9 +152,11 @@ That run used two AI requests, answered in 3.3 and 1.5 seconds, with no retries 
 
 ### What the evidence does not show
 
+Only the two rows marked "live model" and the production checks involved real AI requests. The shopping phrases were written by the AI tools that built the parser, and the ranking score uses a coarse list of main dishes. Neither measures how well the live model understands people.
+
 The 16 live failures came from malformed search arguments, unnecessary questions and cuisines used as dish names. All three causes were fixed, but **the 40 official cases have not been rerun with the live model since**. They contain only 13 distinct requests and were used during development, so they are not a blind benchmark.
 
-Live revision: `23559455bc98c0a6e51204a6f5fa5f7694e5b216` · deployed 27 December 2026. Later documentation-only commits do not change the running application.
+Last revision checked in production: `23559455bc98c0a6e51204a6f5fa5f7694e5b216`, 27 December 2026. The natural bag edits and lunch and dinner ranking came after it; the [acceptance record](docs/ACCEPTANCE.md) shows whether they have been deployed.
 
 [Evaluation methodology and historical results](docs/PHASE6.md) · [Production acceptance and remaining gaps](docs/ACCEPTANCE.md) · [CI runs](https://github.com/NileshKumar906/twiggy-genie/actions)
 
@@ -199,13 +205,14 @@ The database-backed tests use isolated temporary PostgreSQL clusters. Browser te
 ## Limitations and next steps
 
 - **AI capacity:** at most 100 requests in any 24 hours, shared by everyone, and usually two a minute. There is no paid fallback. The public demo account also shares one bag and one set of preferences.
-- **Recommendation quality:** unusual wording can still trigger an unneeded question, and a broad request such as "dinner" can rank a less relevant dish first.
+- **Conversation:** unusual wording can still trigger an unneeded question. Genie cannot answer questions about the dishes on screen, such as "which is least spicy?", and adds at most two dishes per message.
+- **Recommendation quality:** main dishes are favoured only when the message mentions lunch or dinner. A follow-up such as "make it mild" can bring snacks back.
 - **Allergy coverage:** only the catalogue's seven allergen labels are checked. Ingredients and cross-contact are not verified, and nothing here is medical advice.
 - **Delivery:** estimates combine preparation and travel time, and may use the city centre as the destination. Order progress is sped up: one simulated minute takes ten seconds.
 - **Operations:** one web server and one database, with no high availability, external monitoring or load test.
 - **Visual polish:** dropdown arrows are slightly misaligned in some views.
 
-**Next:** a larger blind evaluation with the live model, separate AI sessions for each evaluator, better ranking and address-level delivery estimates.
+**Next:** a larger blind evaluation with the live model, separate AI sessions for each evaluator, questions about displayed dishes and address-level delivery estimates.
 
 ## Documentation and AI disclosure
 

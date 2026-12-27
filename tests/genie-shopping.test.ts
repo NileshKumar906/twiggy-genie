@@ -169,3 +169,28 @@ test('a pair from two restaurants is explained and adds nothing', () => {
   const answer = read('Add two of the first and one of the second.', state, null);
   expect(answer && 'ask' in answer && answer.ask.message).toMatch(/Kitchen and Other Kitchen.*nothing was added/);
 });
+
+// Ranking decides the order of the cards; "the second one" must mean the second card, however the list was made.
+test.each([
+  ['a broad dinner list', 'Recommend something for dinner', {}],
+  ['a mixed list', 'Show me something vegetarian', {}],
+  ['a cuisine', 'South Indian lunch', { cuisine: 'South Indian' }],
+  ['a named dish', 'show dosa', { dish_name: 'dosa' }],
+  ['a price order', 'cheapest vegetarian lunch', { sort: 'price' }],
+  ['meal pairs', 'Two dishes for dinner under ₹600', { meal: [{}, {}], max_total: 600 }],
+])('spoken positions match the ranked cards: %s', async (_, message, query) => {
+  await S.f.restart('3');
+  search = query;
+  const count = (await say(message)).answer.options.length;
+  expect(count).toBeGreaterThan(1);
+  for (const [at, word] of ['first', 'second', 'third'].slice(0, count).entries()) {
+    await a.clear();
+    const list = await say(message);
+    const card = list.answer.options[at] as Option;
+    const ids = card.type === 'dish' ? [card.dish.dish_id] : card.meal.items.map(i => i.dish_id);
+    const added = await say(`I want the ${word} one`, list);
+    expect(added.cart.items.map((i: { dish_id: string }) => i.dish_id).sort(), word).toEqual([...ids].sort());
+    expect(added.cart.restaurant.restaurant_id).toBe(card.restaurant.restaurant_id);
+    expect(added.cart.total).toBe(card.type === 'dish' ? card.dish.price : card.meal.total);
+  }
+});

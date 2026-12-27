@@ -1,5 +1,21 @@
 # Production acceptance
 
+## Release candidate · tested locally, not deployed
+
+Natural bag edits in chat and meal-aware ranking. No migration, dependency, setting or infrastructure change. `clear_cart` gains an optional `expected_revision` and `search_restaurants` an optional `recommendation_context`; the 13 tools are otherwise unchanged and older calls still work.
+
+| Check, scripted model on the merged code | Result |
+|---|---|
+| Regression suite | 325 of 325 in 39 files |
+| Official samples | 40 of 40; 17 planned orders placed and tracked. Tests the controller, not the model |
+| Shopping phrases, unseen set, first run | 38 of 45; previous release 15 of 45 |
+| Shopping phrases, all sets, after refinement | 212 of 214; previous release 117 of 214. A development result |
+| Frozen searches in six cities (114) | Every hard limit held. In 69 lunch and dinner searches the first suggestion is a main dish in 69, previously 49; desserts appear in 0, previously 17 |
+| Spoken positions | "First", "second" and "third" match the displayed cards for six kinds of list |
+| Browser journeys, TLS, typecheck, build, dependency audit | Pass |
+
+**Not shown:** how the live model behaves with these changes. No AI requests were sent. Known gaps: a follow-up such as "make it mild" loses the lunch or dinner preference, "snack" as a search word finds nothing, and questions about displayed dishes are not answered.
+
 ## Current release · 27 December 2026
 
 **Deployed: the web app, MCP server and AI chat are live** on revision `23559455bc98c0a6e51204a6f5fa5f7694e5b216`, at [web-production-e4e22d9d.up.railway.app](https://web-production-e4e22d9d.up.railway.app). This is not a guarantee of availability or of model accuracy.
