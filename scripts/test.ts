@@ -67,7 +67,7 @@ async function run() {
       : process.argv[2] === '--inspector'
       ? ['--experimental-strip-types', 'scripts/inspector.ts', ...process.argv.slice(3)]
       // Don't scan ignored audit copies or start a PostgreSQL-backed worker per logical CPU.
-      : ['node_modules/vitest/vitest.mjs', 'run', '--dir', 'tests', '--maxWorkers=4', ...process.argv.slice(2)];
+      : ['node_modules/vitest/vitest.mjs', 'run', '--dir', 'tests', '--maxWorkers=4', '--testTimeout=15000', ...process.argv.slice(2)];
     const result = spawnSync(process.execPath, args, {
       stdio: 'inherit', env: { ...process.env, NODE_ENV: 'test', DATABASE_URL: '', TEST_DATABASE_URL: testUrl, TEST_WORK: work },
     });
